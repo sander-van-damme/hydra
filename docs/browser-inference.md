@@ -51,6 +51,14 @@ Sources:
 - Use measured model/backend/context profiles, include loading headroom, avoid duplicate resident copies, release model resources, handle allocation errors or device loss, and reassign tasks. On failure, safely queue transcript/audio work within bounded buffers and continue notes when a capable worker returns.
 - Expose availability, diagnostic notes, cached/download status, active backend and job metrics in Devices. Cache model weights on local storage with appropriate user controls; never confuse file size with runtime memory.
 
+## Peer-to-peer model cache
+
+Model artifacts that are already cached by a connected device should be eligible for optional LAN peer-to-peer transfer, subject to the model's redistribution/access terms. Advertise a manifest of exact repository, revision, file identifiers, byte sizes, backend compatibility and cryptographic content hashes. Do not select a model merely because a peer has a differently quantized or incompatible variant.
+
+On request, fetch missing artifacts from an authorized peer over a local WebRTC data channel, in bounded chunks with backpressure, resumable transfer and verified hashes before use. Stream into application-managed storage (e.g. OPFS) instead of buffering entire multi-GB models in JavaScript memory. Transfer only consented, redistributable model files; never transfer tokens or private source data. Preserve source access constraints for gated models and fall back to direct authorized downloads when the peer is unavailable. Throttle bulk transfers to prioritize live audio, session state and notes.
+
+This can reduce repeated internet downloads at a table. It is an optimization, not a prerequisite: every device must still prove its own runtime compatibility and available resource budget.
+
 ## Benchmark plan
 
 1. First use the existing task-specific evaluation methodology with private test data kept outside this public repo; create publishable synthetic equivalents. Compare model note accuracy, omissions, invention, corrections and decision quality against a baseline.
