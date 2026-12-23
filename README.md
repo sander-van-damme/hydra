@@ -4,7 +4,7 @@
 
 Hydra is a native-first, local-first workspace for in-person tabletop role-playing sessions. The devices around a table cooperate to capture clearer audio, run local AI, maintain shared session notes, and exchange files. Each connected device is a head of the Hydra.
 
-> Project status: design and feasibility research. The application is not implemented yet.
+> Project status: design and feasibility research. The application is not implemented yet. See the draft [implementation brief and coding-agent handoff](docs/IMPLEMENTATION-BRIEF.md) for open owner decisions, execution stages and feasibility gates.
 
 ## Product direction
 
