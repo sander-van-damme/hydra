@@ -13,7 +13,7 @@ Status: research and benchmark plan, 2026-12-23. No Hydra browser performance me
 
 ## Runtime candidates
 
-Maintain a model execution interface with backend-specific manifests; no fixed runtime decision yet.
+Pooled is the preferred integration base for browser LLM inference, pending feasibility tests. Compare alternative runtimes to select one engine, not to expose multiple inference engines in the application. Maintain model execution manifests for the chosen runtime and verified CPU/WebGPU paths.
 
 | Role | WebGPU candidate | CPU candidate |
 | --- | --- | --- |
@@ -32,7 +32,7 @@ The 12B model card reports a Chrome/M4 Max web benchmark with ~7.7 GB GPU memory
 
 The Web API exposes configurable context length, streaming, conversation cloning without re-prefilling history, token counts, and inference timing. Explore a long-lived transcript conversation and a short-lived decision/generation branch; measure memory overhead of cloning and avoid contaminating the transcript with repeated queries. Keep thinking disabled for the binary gate where possible. Retain the full transcript as authoritative session state.
 
-CPU/WebAssembly LLM support and practical multithreading must be verified with the exact web package and artifacts, not inferred from the native LiteRT-LM CPU backend. Keep a separate CPU fallback candidate. Keep Whisper large-v3 as the ASR baseline; do not replace it merely because Gemma accepts audio. The project remains runtime-agnostic until quality, context length, memory, and sustained performance have been tested.
+CPU/WebAssembly LLM support and practical multithreading must be verified with the exact web package and artifacts, not inferred from the native LiteRT-LM CPU backend. Keep a separate CPU fallback candidate. Keep Whisper large-v3 as the ASR baseline; do not replace it merely because Gemma accepts audio. The final LLM runtime remains contingent on quality, context length, memory, and sustained performance tests; Pooled is the preferred integration base.
 
 Sources:
 - https://ai.google.dev/edge/litert-lm/js
@@ -42,6 +42,24 @@ Sources:
 - https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm
 - https://huggingface.co/litert-community/gemma-4-12B-it-litert-lm
 - https://huggingface.co/spaces/tylermullen/Gemma4
+
+## Pooled integration and signaling
+
+Track [Pooled](https://github.com/Nehanth/pooled) as a pinned Git submodule once integrating it. Prefer its existing browser room discovery, device capabilities, distributed WebGPU layer allocation, model selection, and cache coordination; verify the exact upstream version and our required behavior before relying on them. Build Hydra's UI and a minimal adapter around its documented browser room protocol instead of maintaining a modified copy of Pooled. A local Node.js OpenAI-compatible bridge is not a requirement for Hydra's browser integration. Benchmark CPU fallback and long-session note workloads explicitly; do not assume Pooled supports them equivalently to WebGPU.
+
+Selected deployment direction: a self-hosted PeerJS-compatible signaling endpoint on Cloudflare Workers Free, with SQLite-backed Durable Objects (use `new_sqlite_classes`), WebSocket hibernation and bounded free-tier usage. No paid Containers, dedicated Node server or external public PeerJS fallback by default. Configure Pooled via its existing `?signal=` or `window.POOLED_SIGNAL_SERVERS` options. Signaling exchanges connection metadata only; keep session audio, transcripts, notes and model artifacts on direct authenticated peer connections by default. Direct links can fail on isolated or restricted networks; show a useful diagnosis rather than silently enabling a paid data relay.
+
+Existing implementation references:
+- [Bradley Nelson's PeerJS-compatible Worker design](https://bcnelson.dev/blog/self-hosting-peerjs-cloudflare-workers/) and [example source](https://github.com/bcnelson/bcnelsonDev/blob/main/src/lib/peer-server.ts): one Durable Object per peer. Treat as architectural inspiration only; no reusable-code license was confirmed, and full protocol compatibility is not established.
+- [Official PeerJS server](https://github.com/peers/peerjs-server) (MIT): protocol and behavior reference.
+- [Warp](https://github.com/Ishannaik/warp) (MIT): hibernating Durable Objects and direct file transfers; not PeerJS-compatible.
+- [P2PCF](https://github.com/gfodor/p2pcf) (MIT): Worker/R2 signaling with its own client.
+- [Moku Room](https://github.com/moku-labs/room): per-room discovery and reconnects via Durable Objects, with its own client.
+- [Cloudflare Workers Chat](https://github.com/cloudflare/workers-chat-demo): reference for routing WebSocket messages through Durable Objects.
+- [Pooled signaling configuration](https://pooled.run/docs/self-host/signaling) and [wire protocol](https://pooled.run/docs/internals/protocol).
+- [Cloudflare Durable Objects limits](https://developers.cloudflare.com/durable-objects/platform/limits/).
+
+No verified standalone, maintained, drop-in PeerJS Worker library was identified. First test a minimal independently implemented compatible endpoint against unmodified PeerJS and Pooled. Cover plain-text ID allocation, WebSocket upgrade, ID collision and token-bound reconnect, offer/answer/ICE forwarding, missing-peer expiry/error behavior, hibernation/recovery, access control, origins, message limits and abuse protection. Test discovery, joining, host reload, reconnect and data transfer in real browsers. Keep private recordings/transcripts out of the public repository. No server has been deployed or submodule integrated yet.
 
 ## Capability and resource policy
 
