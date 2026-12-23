@@ -82,6 +82,24 @@ Upstream references:
 - https://github.com/Nehanth/pooled/blob/main/room.js (setCtx)
 - https://github.com/Nehanth/pooled/blob/main/LICENSE
 
+### Model comparison and follow-up trial
+
+The previous Notulist application used Qwen3.5-4B INT4 (OpenVINO CPU on Windows/Linux; GGUF Q4_K_M with llama.cpp on Apple Silicon), and its generation method received the current and optionally preceding transcript fragment plus the accepted note ledger. The old Windows release trial measured 5.55 GB peak Qwen process memory including libraries. Use this model/behavior as a reference, not as evidence of sufficient note accuracy or as a directly comparable WebGPU memory measure.
+
+Pooled's documented Qwen3 1.7B Q8_0 uses 1.83 GB download and about 4–5.6 GB room memory for 8–16K tokens. Qwen3.8 27B Q4_0 uses a 16.06 GB download and roughly 17–20 GB for 16–64K tokens. User started loading the latter on 2026-12-23; outcome and timings not yet reported. A larger model is a quality candidate, not an accepted default. Compare both against Qwen3.5-4B using the same task and transcript inputs. The 27B's hybrid attention/DeltaNet architecture uses less KV-cache memory per token than the old 1.7B in Pooled, despite much larger model weights.
+
+### Low-friction admission and optional desktop packaging
+
+Routine joins must not require host approval when the device can authenticate an invitation secret. Prefer a high-entropy secret conveyed by a QR or shareable invite link; a short human-facing code is discovery, not equivalent proof. Automatically reconnect previously authorized devices using persisted credentials, with revocation available. No prompts during normal reconnects. Pooled already supports invitation links/QR admission and an optional approval setting; retain cryptographic room-key proofs rather than simply disabling the gate on unauthenticated short codes. Local Wi-Fi is not in itself an authentication boundary.
+
+Optional future Linux AppImage packaging with a maintained bundled Electron/Chromium runtime: consider only if capability checks and ordinary compatible browsers do not meet needs. Test GPU/driver compatibility, actual WebGPU inference, hardware acceleration, secure origins, microphone permissions and cache persistence. The bundled browser does not guarantee GPU support and must receive security updates. Keep the web app the primary distribution and avoid requiring installation.
+
+References:
+- https://pooled.run/docs/reference/models
+- https://pooled.run/docs/invite
+- https://pooled.run/docs/rooms/downloads
+- https://pooled.run/docs/internals/security
+
 ## Capability and resource policy
 
 - Probe WebGPU adapter, required features, limits, and a real small inference. A browser API being present is insufficient.
