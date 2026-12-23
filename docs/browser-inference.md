@@ -116,6 +116,26 @@ References:
 - https://huggingface.co/Qwen/Qwen3.5-9B
 - https://huggingface.co/empero-ai/Qwen3.8-4B-Distill-GGUF
 
+## Long-context first: workload-driven targets and native decision gate
+
+User priority: maximize useful full-session context, and reconsider browser-only deployment if measured native performance or reliability is materially better. Preserve the same Pooled inference engine across browser and Node/Dawn, not separate engine choices. Dawn is Chromium's underlying open-source WebGPU implementation; standalone Node/Dawn avoids Chromium renderer and GPU-process IPC overhead but not GPU/driver limits. Pooled's upstream 2026-10-11 bench-log compares a tiny GPU dispatch/readback operation on a DGX Spark: ~0.4 ms in optimized Chrome vs ~0.1 ms in Node/Dawn (pre-fix Chrome ~2.8–2.9 ms). This is a microbenchmark for expert-offload latency, not proof that native is generally 4x faster or that Windows memory issues disappear. Measure on Windows and macOS with identical model, artifact, context, prompt, placement, and task load; compare sustained throughput, memory headroom, crash/recovery and installation friction before deciding browser-first vs native-first. A web-technology UI can be retained even with native compute. 
+
+Initial design target: 128K useful context, test 32K/64K first and 256K as a stretch. Count tokens of representative long Dutch sessions using each model's tokenizer, including system prompt, notes, decision and output reserve. Do not equate advertised maximum length with effective recall or performance. For example, four hours averaging 120 transcribed words/minute is ~28,800 words; the token ratio depends on language, names, formatting and tokenizer. Long sessions may exceed even 64K. Persist complete verbatim transcripts independently of inference context; do not silently truncate. Prefer append-only transcript prefix reuse with efficient checkpoints and separate decision/notes queries. Evaluate early-session fact recall and late corrections, not just memory fit.
+
+Pure f16 attention KV-cache estimates (K+V = full-attention layers x KV heads x head dimension x 2 tensors x 2 bytes/token, using official configs; GiB at binary token counts; excludes model weights, recurrent state, MTP, scratch, multiple checkpoints and implementation overhead):
+
+| Model | 64K KV | 128K KV | 256K KV |
+| --- | ---: | ---: | ---: |
+| Qwen3.5-2B (6 attention layers, 2 KV heads, 256 dim) | 0.75 GiB | 1.5 GiB | 3 GiB |
+| Qwen3.5-4B (8 x 4 x 256) | 2 GiB | 4 GiB | 8 GiB |
+| Qwen3.5-9B (8 x 4 x 256) | 2 GiB | 4 GiB | 8 GiB |
+| Qwen3.8-27B | 4 GiB | not currently supported in Pooled | not currently supported |
+| Qwen3.6-35B MoE (Pooled ~20 KiB/token) | 1.25 GiB | 2.5 GiB | not currently supported |
+
+The 2B/4B/9B official Qwen3.5 max position config is 262144 tokens, but custom Pooled catalogue/kernel limits, actual allocation and output accuracy at long context require tests. The 4B and 9B have the same theoretical attention cache per token; weights and computation differ. Pooled supports Q8 KV for hybrids (~56% f16 cache size in its 27B implementation), but published 35B test showed ~3.5x slower cold 32K prefill with current int8 kernel; test as a memory capacity mode, not the default. Use real context sweeps to choose the largest stable useful working context; prioritize quality, prefill, continuity and recovery.
+
+Sources: https://dawn.googlesource.com/dawn/ ; https://github.com/Nehanth/pooled/blob/main/docs/bench-log.md ; https://pooled.run/docs/internals/sessions ; https://pooled.run/docs/reference/models ; https://huggingface.co/Qwen/Qwen3.5-2B/blob/main/config.json ; https://huggingface.co/Qwen/Qwen3.5-4B/blob/main/config.json ; https://huggingface.co/Qwen/Qwen3.5-9B/blob/main/config.json
+
 ## Synthetic GPU memory calibration (before model downloads)
 
 Follow-up to the 27B test: the 8 GB peer that lost its GPUDevice was the Windows laptop; the MacBook did not report this failure. Prior Windows instability was reported by the user. Memory pressure is suspected, not diagnosed.
