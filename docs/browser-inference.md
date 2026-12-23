@@ -1,6 +1,6 @@
 # Browser inference and memory investigation
 
-Status: research and benchmark plan, 2026-12-23. No Hydra browser performance measurements have been executed.
+Status: historical browser-first research and benchmark plan, 2026-12-23. No Hydra browser performance measurements have been executed. **Native-first is now the selected product direction; see [native inference](native-inference.md).** Browser-specific deployment decisions below are retained as research history, not current requirements.
 
 ## Distinguish the limits
 
