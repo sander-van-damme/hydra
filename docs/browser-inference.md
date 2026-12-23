@@ -45,7 +45,7 @@ Sources:
 
 ## Pooled integration and signaling
 
-Track [Pooled](https://github.com/Nehanth/pooled) as a pinned Git submodule once integrating it. Prefer its existing browser room discovery, device capabilities, distributed WebGPU layer allocation, model selection, and cache coordination; verify the exact upstream version and our required behavior before relying on them. Build Hydra's UI and a minimal adapter around its documented browser room protocol instead of maintaining a modified copy of Pooled. A local Node.js OpenAI-compatible bridge is not a requirement for Hydra's browser integration. Benchmark CPU fallback and long-session note workloads explicitly; do not assume Pooled supports them equivalently to WebGPU.
+The preferred direction is an upstream-tracking fork of [Pooled](https://github.com/Nehanth/pooled) (MIT), rather than requiring an unmodified submodule: Hydra needs autonomous orchestration and a different user experience. Keep the upstream remote, original attribution/license, pinned base revision and changes to reusable inference/transport modules reviewable. Import selected upstream fixes and improvements with regression tests, particularly security and browser compatibility fixes. Prefer its existing browser room discovery, device capabilities, distributed WebGPU layer allocation and cache coordination; verify the exact upstream version and our required behavior before relying on them. No fork has been created yet. A local Node.js OpenAI-compatible bridge is not a requirement for Hydra's browser integration. Benchmark CPU fallback and long-session note workloads explicitly; do not assume Pooled supports them equivalently to WebGPU.
 
 Selected deployment direction: a self-hosted PeerJS-compatible signaling endpoint on Cloudflare Workers Free, with SQLite-backed Durable Objects (use `new_sqlite_classes`), WebSocket hibernation and bounded free-tier usage. No paid Containers, dedicated Node server or external public PeerJS fallback by default. Configure Pooled via its existing `?signal=` or `window.POOLED_SIGNAL_SERVERS` options. Signaling exchanges connection metadata only; keep session audio, transcripts, notes and model artifacts on direct authenticated peer connections by default. Direct links can fail on isolated or restricted networks; show a useful diagnosis rather than silently enabling a paid data relay.
 
@@ -59,7 +59,28 @@ Existing implementation references:
 - [Pooled signaling configuration](https://pooled.run/docs/self-host/signaling) and [wire protocol](https://pooled.run/docs/internals/protocol).
 - [Cloudflare Durable Objects limits](https://developers.cloudflare.com/durable-objects/platform/limits/).
 
-No verified standalone, maintained, drop-in PeerJS Worker library was identified. First test a minimal independently implemented compatible endpoint against unmodified PeerJS and Pooled. Cover plain-text ID allocation, WebSocket upgrade, ID collision and token-bound reconnect, offer/answer/ICE forwarding, missing-peer expiry/error behavior, hibernation/recovery, access control, origins, message limits and abuse protection. Test discovery, joining, host reload, reconnect and data transfer in real browsers. Keep private recordings/transcripts out of the public repository. No server has been deployed or submodule integrated yet.
+No verified standalone, maintained, drop-in PeerJS Worker library was identified. First test a minimal independently implemented compatible endpoint against unmodified PeerJS and Pooled. Cover plain-text ID allocation, WebSocket upgrade, ID collision and token-bound reconnect, offer/answer/ICE forwarding, missing-peer expiry/error behavior, hibernation/recovery, access control, origins, message limits and abuse protection. Test discovery, joining, host reload, reconnect and data transfer in real browsers. Keep private recordings/transcripts out of the public repository. No server has been deployed or fork integrated yet.
+
+## First two-device field trial (2026-12-23)
+
+User-reported test on pooled.run, not a controlled Hydra benchmark:
+- MacBook + Windows laptop; reported memory budgets of 2 GB and 4 GB (mapping to individual machines not recorded).
+- Qwen3 1.7B generated approximately five words/second. Actual layer allocation, token throughput, prefill latency, quantization and context capacity were not recorded. Success on two devices does not yet prove that both GPUs held layers.
+- Windows device initially displayed "Nope"; disabling an ad blocker resolved the observed problem. Exact blocked request not diagnosed. Initial download took some time.
+- The displayed 10% chat memory is token occupancy of the configured context window, not real system RAM utilization. Upstream `room.js` function `setCtx` calculates used/max tokens and provides exact counts in its tooltip.
+
+Pooled supports per-layer KV-cache placement, checkpointed prefix reuse, and speed-first versus memory-proportional allocations. Its existing automatic re-deal option is worth testing; do not assume recovery is reliable or host migration implemented. A slow or reallocated worker can lengthen the critical path and lost checkpoints may require prefill again. The Hydra transcript must remain authoritative and durable independently of inference state.
+
+Hydra UX policy: join, set the device's resource budget and audio/compute consent, then Start. Automatically determine context capacity, assign work, load/reuse artifacts, connect/reconnect and re-deal layers as needed; require no manual model selection or recovery during a normal session. Pin one validated default model/checkpoint/quantization and prompt version. If remaining resources are insufficient, keep recording, transcribing and editing; pause/queue AI notes, or use a specifically validated and configured fallback only if approved. Do not silently substitute arbitrary models. Avoid reallocations mid-inference merely to optimize speed if the current allocation can still work. Account for simultaneous Whisper/audio/UI workloads.
+
+Next benchmark: compare one vs two devices with the same model, verify actual layer assignment, record context limit and token occupancy, time both prefill and decode, check sustained load/thermal behavior, cold vs cached loading, and re-deal with a worker disconnecting. Then evaluate larger available models on the same fixtures, with a long cumulative transcript and controlled context sizes. Test ad-blocker compatibility and actionable endpoint/capability diagnoses; a single bundle alone does not guarantee requests will pass filters.
+
+Upstream references:
+- https://pooled.run/docs/internals/sessions
+- https://pooled.run/docs/rooms/split
+- https://pooled.run/docs/rooms/recovery
+- https://github.com/Nehanth/pooled/blob/main/room.js (setCtx)
+- https://github.com/Nehanth/pooled/blob/main/LICENSE
 
 ## Capability and resource policy
 
