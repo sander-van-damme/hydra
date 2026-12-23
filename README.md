@@ -1,1 +1,46 @@
-# hydra
+# Hydra
+
+**Many heads. One shared memory.**
+
+Hydra is a browser-first, local-first workspace for in-person tabletop role-playing sessions. The devices around a table cooperate to capture clearer audio, run local AI, maintain shared session notes, and exchange files. Each connected device is a head of the Hydra.
+
+> Project status: design and feasibility research. The application is not implemented yet.
+
+## Product direction
+
+- **Session** — editable live session notes are the primary experience. A secondary, collapsible transcript stream shows what is being captured. Provide a distraction-free notes-only view suitable for a separate display or existing overlay.
+- **Files** — a shared drop zone for files, pasted images and links. Participants can browse, open and save items on any connected device. No dedicated projector casting or battlemap integration.
+- **Devices** — show participating devices, microphone status, loaded models and tasks, verified WebGPU capability, CPU fallback availability, processing speed and queue status. Allow users to opt in to audio and compute independently and set best-effort resource budgets.
+
+## Visual identity
+
+Original hand-drawn hydra illustrations, expressive dragon heads and an ink-and-paper visual language. Give devices distinct, playful personalities (curious, grumpy, smiling, mischievous); assignment and connectivity determine their activity, not their personality. Use restrained motion and legible typography. The notes must remain readable and calm; no generic AI-dashboard styling or gratuitous visual indicators. Communicate important statuses through text or shape as well as color.
+
+Human edits are part of the note itself, with a subtle inline background or typographic treatment. AI may append material and correct its own untouched text, but must never overwrite human-edited or human-deleted content. Enforce protection at the document-operation level, including concurrent edits; visual styling alone is insufficient.
+
+## Architecture direction
+
+- Browser-first joining on heterogeneous devices; local peer-to-peer communication (WebRTC is the initial candidate), authenticated sessions and no cloud inference or audio relay by default.
+- Multi-device microphone capture, continuous synchronization and clock-drift correction, adaptive beamforming and noise reduction, producing one enhanced audio stream. Graceful fallback if a channel disappears. Speaker diarization and overlapping-speaker separation are out of scope initially.
+- Whisper large-v3 for speech recognition. Test accelerated WebGPU and CPU/WASM variants, preserving the existing model quality as a reference.
+- One local language model initially performs both the note/no-note decision and generation, with configurable detail. Prefer full transcript context when feasible; test prefix/KV-cache reuse and memory-safe alternatives. Select the model through task-specific benchmarks, not general leaderboards.
+- Distribute independent tasks across available devices according to tested execution capabilities and user budgets. Do not assume RAM can be pooled transparently.
+- Collaborative note and transcript state, and locally cached shared files; design for reconnects, persistence and export. Small files may synchronize eagerly; large files can be fetched on demand. Do not expose unshared files or private game material.
+- Mobile microphone-only mode; screen-locked capture is a feasibility question, not a guaranteed web feature.
+
+## Initial milestones
+
+1. Reproducible, consent-safe synthetic or openly licensed note-quality benchmarks and browser inference feasibility.
+2. Session joining, authenticated local device connections and capability reporting.
+3. Virtual microphone and real-time Whisper pipeline.
+4. Context-aware AI notes, collaborative editing and protected human content.
+5. Shared files and notes-only display.
+6. Resilience, long-session testing and visual polish.
+
+See [Browser inference and memory investigation](docs/browser-inference.md).
+
+## Privacy and project boundaries
+
+This is a clean public project. Do not commit raw private recordings, personal transcripts, credentials, or confidential benchmark fixtures. Use only synthetic or explicitly publishable examples in the repository. Keep any private evaluations separate and report aggregate results when appropriate.
+
+Hydra complements existing tabletop tools; it is not intended to become a full virtual tabletop.
