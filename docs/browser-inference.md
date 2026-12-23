@@ -100,6 +100,20 @@ References:
 - https://pooled.run/docs/rooms/downloads
 - https://pooled.run/docs/internals/security
 
+## Synthetic GPU memory calibration (before model downloads)
+
+Follow-up to the 27B test: the 8 GB peer that lost its GPUDevice was the Windows laptop; the MacBook did not report this failure. Prior Windows instability was reported by the user. Memory pressure is suspected, not diagnosed.
+
+Pooled's `room/preflight.js` probes adapter availability; `room/pledge.js` applies contribution rules and can reduce a peer's share after a tab dies during loading. Add a model-independent, bounded calibration before expensive model downloads/placement:
+- Only run with compute opt-in and within the user-specified resource budget; start low and increase in bounded steps. Do not intentionally exhaust all memory or automatically keep crashing the GPU. Keep a last-passed capacity and reduce on OOM, device loss, severe latency or timeout. Offer a more extensive explicit test under Devices, with a warning that other GPU apps may be disrupted.
+- Allocate multiple realistic-sized WebGPU storage buffers within adapter/device buffer and binding limits. Touch every buffer with bounded compute kernels that fill deterministic nonzero patterned data; execute short GPU computations and verify sampled readbacks while all tested buffers remain allocated. A successful createBuffer alone is not proof of usable/resident memory. Avoid copying multi-GB test data back to CPU or building giant JS arrays. Measure allocation, execution and readback performance rather than using size alone.
+- Capture GPU validation/internal/OOM error scopes and uncaptured errors; observe GPUDevice.lost and watchdog timeouts. Always clean up buffers and the calibration device. Persist progress before risky steps so a crashed/reloaded browser can resume at a lower budget without a crash loop.
+- Treat results as conservative empirical WebGPU working-set estimates, not physical free VRAM (GPU allocations may be paged/spilled and availability changes with other workload). Use a safety reserve based on measured concurrent ASR/audio/UI and model loading scratch/activation/KV needs. Store/reuse result per browser/device profile; revalidate after updates or changed workload. No universal safe margin assumed.
+- Keep a real model-specific prefill/decode smoke test after loading. A synthetic test is fast and avoids downloading an oversized model, but cannot prove a particular model works.
+- Replan around failures automatically. Do not lose or block audio/transcription/manual notes.
+
+Reference: https://github.com/Nehanth/pooled/blob/main/room/preflight.js ; https://github.com/Nehanth/pooled/blob/main/room/pledge.js ; https://developer.mozilla.org/en-US/docs/Web/API/GPUOutOfMemoryError
+
 ## Capability and resource policy
 
 - Probe WebGPU adapter, required features, limits, and a real small inference. A browser API being present is insufficient.
