@@ -20,11 +20,11 @@ Human edits are part of the note itself, with a subtle inline background or typo
 
 ## Architecture direction
 
-- Browser-first joining on heterogeneous devices; local peer-to-peer communication (WebRTC is the initial candidate), authenticated sessions and no cloud inference or audio relay by default.
+- Browser-first joining on heterogeneous devices; authenticated WebRTC sessions, with no cloud inference or audio/data relay by default. Self-host PeerJS-compatible signaling on Cloudflare Workers Free using SQLite-backed Durable Objects; direct peer connections remain the data path.
 - Multi-device microphone capture, continuous synchronization and clock-drift correction, adaptive beamforming and noise reduction, producing one enhanced audio stream. Graceful fallback if a channel disappears. Speaker diarization and overlapping-speaker separation are out of scope initially.
 - Whisper large-v3 for speech recognition. Test accelerated WebGPU and CPU/WASM variants, preserving the existing model quality as a reference.
 - One local language model initially performs both the note/no-note decision and generation, with configurable detail. Prefer full transcript context when feasible; test prefix/KV-cache reuse and memory-safe alternatives. Select the model through task-specific benchmarks, not general leaderboards.
-- Distribute independent tasks across available devices according to tested execution capabilities and user budgets. Do not assume RAM can be pooled transparently.
+- Use [Pooled](https://github.com/Nehanth/pooled) as the preferred base for distributed browser LLM inference and room discovery, tracked as a pinned Git submodule. Keep upstream code intact where practical; build Hydra's own interface and a small integration adapter. Validate layer sharding, automatic model selection, independent task placement and resource budgets on actual devices. Do not assume RAM can be pooled transparently. Benchmark candidates, then select one LLM inference engine rather than shipping an engine chooser.
 - Collaborative note and transcript state, and locally cached shared files; design for reconnects, persistence and export. Small files may synchronize eagerly; large files can be fetched on demand. Do not expose unshared files or private game material.
 - Mobile microphone-only mode; screen-locked capture is a feasibility question, not a guaranteed web feature.
 
@@ -37,7 +37,7 @@ Human edits are part of the note itself, with a subtle inline background or typo
 5. Shared files and notes-only display.
 6. Resilience, long-session testing and visual polish.
 
-See [Browser inference and memory investigation](docs/browser-inference.md).
+See [Browser inference and memory investigation](docs/browser-inference.md) for feasibility, integration and signaling validation.
 
 ## Privacy and project boundaries
 
