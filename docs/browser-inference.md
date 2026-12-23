@@ -18,9 +18,30 @@ Maintain a model execution interface with backend-specific manifests; no fixed r
 | Role | WebGPU candidate | CPU candidate |
 | --- | --- | --- |
 | ASR | Transformers.js / ONNX Runtime Web, quantized Whisper large-v3 ONNX | ONNX Runtime Web WASM or whisper.cpp WASM, benchmark same checkpoint |
-| LLM | ONNX Runtime Web for supported compact models; WebLLM or other proven GPU-resident runtime for larger models | ONNX Runtime Web WASM or an appropriate GGUF WASM runtime |
+| LLM | ONNX Runtime Web for supported compact models; LiteRT-LM and WebLLM for larger GPU-resident models | ONNX Runtime Web WASM or an appropriate GGUF WASM runtime |
 
 CPU support and GPU support are independent per artifact; not all models support every operator/backend. Do not promise full large-v3 or identical LLM weights on CPU if the runtime cannot fit or keep up. Document measured quality and speed of any alternate quantization. Prefer the same checkpoint where feasible. Treat native workers as an optional future fallback, not an installation prerequisite.
+
+## Google LiteRT-LM: high-priority browser experiment
+
+Google's open-source LiteRT-LM now has an early-preview JavaScript/TypeScript Web API (npm package `@litert-lm/core`). It directly supports WebGPU and specially packaged Gemma 4 models, including E2B, E4B, 12B, 26B A4B and 31B. Evaluate it as a runtime rather than reimplementing Google's earlier MediaPipe weight-streaming work.
+
+Published web artifact sizes (exact files must be pinned for a reproducible test): E2B `-web.litertlm` 2.01 GB, E4B `-web.litertlm` 2.97 GB, 12B `-web.litertlm` 5.99 GB. The newer `-gpu.litertlm` artifacts may differ; select the compatible revision deliberately.
+
+The 12B model card reports a Chrome/M4 Max web benchmark with ~7.7 GB GPU memory, ~1.2 GB peak CPU memory, 388 prefill tokens/s and 26 decode tokens/s at a 1,280-token context. This demonstrates feasibility beyond a 4 GiB WASM heap, not suitability for an integrated Windows/Linux GPU or full-session context. Test 12B and E4B first, with E2B as a smaller comparison. Test Dutch note quality against the other shortlisted models; the runtime optimization is independent of model accuracy.
+
+The Web API exposes configurable context length, streaming, conversation cloning without re-prefilling history, token counts, and inference timing. Explore a long-lived transcript conversation and a short-lived decision/generation branch; measure memory overhead of cloning and avoid contaminating the transcript with repeated queries. Keep thinking disabled for the binary gate where possible. Retain the full transcript as authoritative session state.
+
+CPU/WebAssembly LLM support and practical multithreading must be verified with the exact web package and artifacts, not inferred from the native LiteRT-LM CPU backend. Keep a separate CPU fallback candidate. Keep Whisper large-v3 as the ASR baseline; do not replace it merely because Gemma accepts audio. The project remains runtime-agnostic until quality, context length, memory, and sustained performance have been tested.
+
+Sources:
+- https://ai.google.dev/edge/litert-lm/js
+- https://github.com/google-ai-edge/LiteRT-LM/tree/main/js/packages/core
+- https://huggingface.co/collections/litert-community/web-llm-models
+- https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm
+- https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm
+- https://huggingface.co/litert-community/gemma-4-12B-it-litert-lm
+- https://huggingface.co/spaces/tylermullen/Gemma4
 
 ## Capability and resource policy
 
