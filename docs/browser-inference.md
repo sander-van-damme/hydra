@@ -100,6 +100,22 @@ References:
 - https://pooled.run/docs/rooms/downloads
 - https://pooled.run/docs/internals/security
 
+## Browser vs native Pooled and intermediate model candidates
+
+The same Pooled project already includes a native compute peer (`@pooled/cli`, `packages/room-node`): `pooled host` and `pooled join` execute the same WGSL engine via Node and Dawn (`webgpu`), outside Chromium renderer limits, interoperating with browser peers. This is a more direct optional fallback to test than shipping Electron alone, which still embeds Chromium and does not inherently remove WebGPU/renderer constraints. Native Dawn still depends on GPU memory, driver, supported kernels and OS versions; no assurance that it resolves the Windows failure. Test the Windows system with the same model/quantization/context against the browser; record stable memory, prefill/decode, failure/recovery and actual GPU selected. Preserve browser-only joining as the primary product path. Consider a lightweight optional native compute helper packaged cross-platform if the result justifies it; avoid requiring a second inference engine. Keep Electron/AppImage optional and use native compute outside its renderer if necessary. Pooled native path is GPU-based, not a CPU fallback.
+
+Distribution policy: allocate one complete LLM on the fastest stable available device if it fits with the required context and other tasks' budgets; reserve separate devices for Whisper/audio when preferable. Split layers only for capacity, context, thermal/workload constraints, or when measured faster. Published Pooled loopback tests on one GB10 show 27B plain decode 9.2 tokens/s single device, 8.6 two devices at zero added delay, 7.8 at 5 ms one-way delay, 6.3 at 20 ms, 4.6 at 50 ms; not a prediction for separate laptops. Benchmark Qwen3 1.7B on Mac alone vs Windows alone vs actual two-peer split with identical prompt, 16K/8K context, quantization and sampling; compare actual token/s, cold/warm prefill and sustained stability. Do not equate reported words/s with token/s.
+
+Pooled docs support adding compatible model architectures via catalogue entries and tensor/golden-output checks. Prioritize Qwen3.5-2B (tiny), Qwen3.5-4B (old reference) and Qwen3.5-9B (middle ground). Size examples of compatible-architecture GGUFs are ~1.2 GB (2B Q4_0), ~2.6 GB (4B Q4_0), ~5.4 GB (9B Q4_0); these are file sizes only; establish actual GPU format (conversion may increase footprint) and total runtime memory. Test third-party Empero Qwen3.8-4B distillation (Qwen3.5 architecture, Q8_0 and K-quant artifacts) as an exploratory candidate, not an official Qwen 4B release; published evaluation is mixed, and its reasoning output may be problematic for the decision gate. Use `?dev=1` for the upstream Qwen3-4B demo (2K reference context) as a quick intermediate stress test. LFM3-1.7B or other model families remain quality candidates outside Pooled until architecture support is verified. Choose one task-validated default based on Dutch note quality, long context and reliability rather than parameter count.
+
+References:
+- https://pooled.run/docs/terminal
+- https://pooled.run/docs/internals/benchmarks
+- https://pooled.run/docs/contributing/models
+- https://pooled.run/docs/reference/models
+- https://huggingface.co/Qwen/Qwen3.5-9B
+- https://huggingface.co/empero-ai/Qwen3.8-4B-Distill-GGUF
+
 ## Synthetic GPU memory calibration (before model downloads)
 
 Follow-up to the 27B test: the 8 GB peer that lost its GPUDevice was the Windows laptop; the MacBook did not report this failure. Prior Windows instability was reported by the user. Memory pressure is suspected, not diagnosed.
