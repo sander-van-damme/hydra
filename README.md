@@ -37,7 +37,7 @@ Human edits are part of the note itself, with a subtle inline background or typo
 5. Shared files and notes-only display.
 6. Resilience, long-session testing and visual polish.
 
-See [Native-first distributed inference](docs/native-inference.md) for the current model, memory, runtime and ASR direction, [CRD3 benchmark](benchmarks/crd3/README.md) for the pinned public dataset integration, [Browser inference research](docs/browser-inference.md) for historical feasibility findings, and [Audio pipeline and failover](docs/audio-and-failover.md) for the audio modules and resilience plan.
+See [Native-first distributed inference](docs/native-inference.md) for the current model, memory, runtime and ASR direction, [CRD3 benchmark](benchmarks/crd3/README.md) for the pinned public dataset integration, [Browser inference research](docs/browser-inference.md) for historical feasibility findings, and [Audio pipeline and failover](docs/audio-and-failover.md) for the audio modules and resilience plan. See [Communication and orchestration](docs/network-and-orchestration.md) for the modular network-layer research, Pooled/Trystero/libp2p comparison and transport benchmark proposal.
 
 ## Privacy and project boundaries
 
