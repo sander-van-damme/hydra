@@ -1,0 +1,5 @@
+/.local/
+/.venv/
+/__pycache__/
+/results/*
+!/results/cloud-cpu.json

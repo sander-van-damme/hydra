@@ -1,0 +1,164 @@
+{
+  "sources": {
+    "skippy_release": "v0.80.18",
+    "skippy_release_source": "09b894b3ee82dfd236dc42798e2bfb91afcb8054",
+    "skippy_standalone_binary_sha256": "edf7ecb793e7abbe9a24bcbecc6db7016ba760a75bf21e9889daeb7fdf2f3ad5",
+    "skippy_source_inspected": "8bc68ce56069854ec4017c36ca5f416a9befd804",
+    "mesh_release": "v0.81.0",
+    "mesh_source_inspected": "2ac3761f471420459f6e469f68a1f5369d822a8a",
+    "mesh_bundled_runtime": "Skippy 0.80.13 ABI 0.1.91",
+    "mesh_bundled_runtime_source": "01c1e339279e595f30b25e30be6af93a6be16e2c",
+    "mesh_binary_sha256": "adddfaa58a06cd5bd36e0366b8b5b06bf0d7d995c6dfaccf5e5b0f4aac5bfce1",
+    "whisper_cpp": "c331e9ca30b539cb5104150cabd654b6d6cd011c",
+    "llama_cpp": "e4b54f391e206bd8c6527ee0d01ef16bf499b503",
+    "wasn": "9b2590eb104abcde2a35af52c74d64ce30bf5ae2",
+    "paderwasn": "cd7054fcf72da637e4a5e11f035e8979691faf70",
+    "pooled_cli": "2.0.1",
+    "dawn_node_webgpu": "0.6.1",
+    "crd3": "7fd4515eea411f0f9c5d0a03a8b6b8b2da464e81"
+  },
+  "artifacts": {
+    "skippy-linux": {
+      "url": "https://github.com/Mesh-LLM/skippy/releases/download/v0.80.18/skippy-v0.80.18-linux-x86_64-cpu.tar.gz",
+      "path": "runtimes/skippy/skippy-v0.80.18-linux-x86_64-cpu.tar.gz",
+      "bytes": 63594703,
+      "sha256": "d9d5b7bb279628747db5576d057d0ce602abfa962e4e8924c145f5653306a819"
+    },
+    "mesh-linux": {
+      "url": "https://github.com/Mesh-LLM/mesh-llm/releases/download/v0.81.0/mesh-llm-v0.81.0-x86_64-unknown-linux-gnu.tar.gz",
+      "path": "runtimes/mesh-llm/mesh-llm-v0.81.0-x86_64-unknown-linux-gnu.tar.gz",
+      "bytes": 83928507,
+      "sha256": "f6fab93db43efab0c9cead1928cfd6c0c97af47b57764cfe0fa872112c525eb2"
+    },
+    "qwen05": {
+      "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf?download=true",
+      "path": "models/qwen-05.gguf",
+      "bytes": 491400032,
+      "sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db"
+    },
+    "qwen4": {
+      "url": "https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF/resolve/8d43d974efc48399cb58957ad49c8b26bf5a109c/Qwen3.5-4B-Q4_K_M.gguf?download=true",
+      "path": "models/qwen-4b.gguf",
+      "bytes": 3032091584,
+      "sha256": "217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14"
+    },
+    "qwen9": {
+      "url": "https://huggingface.co/bartowski/Qwen_Qwen3.5-9B-GGUF/resolve/182be2fd6c7bc44887d88a91cb03ff009cc9f549/Qwen_Qwen3.5-9B-Q4_K_M.gguf?download=true",
+      "path": "models/qwen-9b.gguf",
+      "bytes": 6169341984,
+      "sha256": "d784ce9eda1a5a7b51e8f705a9e6310844bf4f173654d115823c775fdea56d43"
+    },
+    "q05-tokenizer": {
+      "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct/resolve/7ae557604adf67be50417f59c2c2f167def9a775/tokenizer.json?download=true",
+      "path": "models/q05-tokenizer.json",
+      "bytes": 7031645,
+      "sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539"
+    },
+    "q4-tokenizer": {
+      "url": "https://huggingface.co/Qwen/Qwen3.5-4B/resolve/851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a/tokenizer.json?download=true",
+      "path": "models/q4-tokenizer.json",
+      "bytes": 12807982,
+      "sha256": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42"
+    },
+    "q9-tokenizer": {
+      "url": "https://huggingface.co/Qwen/Qwen3.5-9B/resolve/c202236235762e1c871ad0ccb60c8ee5ba337b9a/tokenizer.json?download=true",
+      "path": "models/q9-tokenizer.json",
+      "bytes": 12807982,
+      "sha256": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42"
+    },
+    "whisper-tiny": {
+      "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny.bin?download=true",
+      "path": "models/ggml-tiny.bin",
+      "bytes": 77691713,
+      "sha256": "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21"
+    },
+    "whisper-large-v3": {
+      "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3.bin?download=true",
+      "path": "models/ggml-large-v3.bin",
+      "bytes": 3095033483,
+      "sha256": "64d182b440b98d5203c4f9bd541544d84c605196c4f7b845dfa11fb23594d1e2"
+    },
+    "fw-tiny-config": {
+      "url": "https://huggingface.co/Systran/faster-whisper-tiny/resolve/d90ca5fe260221311c53c58e660288d3deb8d356/config.json?download=true",
+      "path": "models/fw-tiny/config.json",
+      "bytes": 2249,
+      "sha256": "a73a28cdfe1c43ccc7202fa333d1f89c202477271407ae9a7f19afa52039cac8",
+      "group": "fw-tiny"
+    },
+    "fw-tiny-model": {
+      "url": "https://huggingface.co/Systran/faster-whisper-tiny/resolve/d90ca5fe260221311c53c58e660288d3deb8d356/model.bin?download=true",
+      "path": "models/fw-tiny/model.bin",
+      "bytes": 75538270,
+      "sha256": "dcb76c6586fc06cbdac6dd21f14cfd129cc4cdd9dce19bf4ffa62e59cbe6e6d1",
+      "group": "fw-tiny"
+    },
+    "fw-tiny-tokenizer": {
+      "url": "https://huggingface.co/Systran/faster-whisper-tiny/resolve/d90ca5fe260221311c53c58e660288d3deb8d356/tokenizer.json?download=true",
+      "path": "models/fw-tiny/tokenizer.json",
+      "bytes": 2203239,
+      "sha256": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab",
+      "group": "fw-tiny"
+    },
+    "fw-tiny-vocabulary": {
+      "url": "https://huggingface.co/Systran/faster-whisper-tiny/resolve/d90ca5fe260221311c53c58e660288d3deb8d356/vocabulary.txt?download=true",
+      "path": "models/fw-tiny/vocabulary.txt",
+      "bytes": 459861,
+      "sha256": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913",
+      "group": "fw-tiny"
+    },
+    "fw-large-config": {
+      "url": "https://huggingface.co/Systran/faster-whisper-large-v3/resolve/edaa852ec7e145841d8ffdb056a99866b5f0a478/config.json?download=true",
+      "path": "models/fw-large/config.json",
+      "bytes": 2394,
+      "sha256": "a9306624f5ec14270a014b647e5c316b6e03a662c369758d1b90697a7b0655b9",
+      "group": "fw-large"
+    },
+    "fw-large-model": {
+      "url": "https://huggingface.co/Systran/faster-whisper-large-v3/resolve/edaa852ec7e145841d8ffdb056a99866b5f0a478/model.bin?download=true",
+      "path": "models/fw-large/model.bin",
+      "bytes": 3087284237,
+      "sha256": "69f74147e3334731bc3a76048724833325d2ec74642fb52620eda87352e3d4f1",
+      "group": "fw-large"
+    },
+    "fw-large-preprocessor_config": {
+      "url": "https://huggingface.co/Systran/faster-whisper-large-v3/resolve/edaa852ec7e145841d8ffdb056a99866b5f0a478/preprocessor_config.json?download=true",
+      "path": "models/fw-large/preprocessor_config.json",
+      "bytes": 340,
+      "sha256": "7ccc62c6f2765af1f3b46c00c9b5894426835a05021c8b9c01eecb6dfb542711",
+      "group": "fw-large"
+    },
+    "fw-large-tokenizer": {
+      "url": "https://huggingface.co/Systran/faster-whisper-large-v3/resolve/edaa852ec7e145841d8ffdb056a99866b5f0a478/tokenizer.json?download=true",
+      "path": "models/fw-large/tokenizer.json",
+      "bytes": 2480617,
+      "sha256": "6d8cbd7cd0d8d5815e478dac67b85a26bbe77c1f5e0c6d76d1ce2abc0e5f21ca",
+      "group": "fw-large"
+    },
+    "fw-large-vocabulary": {
+      "url": "https://huggingface.co/Systran/faster-whisper-large-v3/resolve/edaa852ec7e145841d8ffdb056a99866b5f0a478/vocabulary.json?download=true",
+      "path": "models/fw-large/vocabulary.json",
+      "bytes": 1068114,
+      "sha256": "c69260f2ab26d659b7c398f9a2b2b48ed0df16c3b47d7326782fd9cba71690c1",
+      "group": "fw-large"
+    },
+    "jfk": {
+      "url": "https://raw.githubusercontent.com/ggml-org/whisper.cpp/c331e9ca30b539cb5104150cabd654b6d6cd011c/samples/jfk.wav",
+      "path": "audio/jfk.wav",
+      "bytes": 352078,
+      "sha256": "59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e"
+    },
+    "libri": {
+      "url": "https://huggingface.co/datasets/hf-internal-testing/librispeech_asr_dummy/resolve/5be91486e11a2d616f4ec5db8d3fd248585ac07a/clean/validation-00000-of-00001.parquet?download=true",
+      "path": "audio/libri.parquet",
+      "bytes": 9192059,
+      "sha256": "4e69a06fa5edc90921e5e7e39a7084881f8b3ed9c805c574f4f39c6fde27c603"
+    },
+    "qwen35-package-source": {
+      "url": "https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/a483e9e6cbd595906af30beda3187c2663a1118c/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf?download=true",
+      "path": "models/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
+      "bytes": 22360456160,
+      "sha256": "707a55a8a4397ecde44de0c499d3e68c1ad1d240d1da65826b4949d1043f4450",
+      "verification": "Upstream LFS hash only; Cloud download skipped"
+    }
+  }
+}

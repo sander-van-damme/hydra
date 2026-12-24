@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["schema_version", "checkout_base", "environment", "runs"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "checkout_base": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "environment": {"type": "object", "required": ["os", "architecture", "physical_target_devices", "cpu_quota", "cgroup_ram_bytes"]},
+    "runs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["run_id", "id", "status", "evidence", "workload", "started_at", "finished_at"],
+        "properties": {
+          "run_id": {"type": "string"},
+          "id": {"type": "string"},
+          "status": {"enum": ["PASS", "FAIL", "BLOCKED"]},
+          "started_at": {"type": ["string", "null"], "format": "date-time"},
+          "finished_at": {"type": ["string", "null"], "format": "date-time"},
+          "evidence": {"type": "string"},
+          "workload": {"type": "string"}
+        }
+      }
+    }
+  }
+}
