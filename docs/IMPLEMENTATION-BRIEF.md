@@ -1,6 +1,6 @@
 # Hydra implementation brief — start here
 
-Status: DRAFT FOR OWNER REVIEW, updated 2026-12-24. This is the proposed entry point for a coding agent, not an instruction to build the complete application yet. Product decisions confirmed on 2026-12-23 are recorded in section 2; remaining proposals are not approved requirements until the owner confirms them. When approved, the first execution task is Stage 0. Do not start implementation merely because this document exists.
+Status: product brief, updated 2026-12-24. The owner has authorized the first practical feasibility sprint, to be executed when a coding agent receives the assignment. Start with [FEASIBILITY-SPRINT.md](FEASIBILITY-SPRINT.md), which extends Stage 0 with isolated audio and browser/native communication experiments. This is not authorization to build the complete application yet. Product decisions confirmed on 2026-12-23 are recorded in section 2; remaining proposals are not approved requirements until the owner confirms them. When approved, the first execution task is Stage 0. Do not start implementation merely because this document exists.
 
 ## 1. Objective and fixed requirements
 
@@ -118,7 +118,7 @@ Session/Files/Devices navigation. Join/create + mic/compute toggles + start; aut
 
 Run the actual three-device setup through a 4–5h-equivalent session and at least one real live rehearsal with consent; record aggregate metrics for sustained use, power/thermal behavior, note and transcript quality, recovery, edit correctness and file transfers. Fail one device from each role and lose wifi briefly. Test install/upgrade/cache reuse, graceful shutdown, reusable-room reopening, notes copying/export, reset while an offline peer reconnects, and no leaks or persistent storage of audio/transcript. Package one native application per OS with explicit model revision/download estimates, support diagnostics and clear fallback states. Finish only when agreed acceptance criteria are met; list limitations honestly.
 
-## 6. Handoff prompt (use only after approving Stage 0)
+## 6. Handoff prompt (owner-authorized feasibility sprint)
 
-> Read `docs/IMPLEMENTATION-BRIEF.md`, the referenced documents and the repository instructions. Execute Stage 0 as specified, using existing upstream code before reinventing components. Produce the runnable hardware/benchmark tool, reproducible evidence, decision record, tests and report. Do not begin the finished application or claim an untested device is supported. Self-resolve engineering questions when possible; if product choices or access to actual hardware prevent a gate, continue with independent work and report the exact blocker and next action. Follow privacy and licensing constraints. Stop at the Stage 0 exit gate unless explicitly authorized to proceed.
+> Read and execute `docs/FEASIBILITY-SPRINT.md`, together with this brief, the referenced documents and the repository instructions. Run actual experiments, using existing upstream code before reinventing components. Produce the runnable hardware/benchmark tool, reproducible evidence, decision record, tests and report. Do not begin the finished application or claim an untested device is supported. Self-resolve engineering questions when possible; if product choices or access to actual hardware prevent a gate, continue with independent work and report the exact blocker and next action. Follow privacy and licensing constraints. Stop at the Stage 0 exit gate unless explicitly authorized to proceed.
 
