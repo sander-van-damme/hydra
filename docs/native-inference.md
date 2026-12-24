@@ -2,6 +2,8 @@
 
 Status: product direction agreed 2026-12-23; implementation and hardware feasibility not yet validated. This document supersedes browser-first deployment decisions in earlier research.
 
+**2026-12-24 platform decision reopened:** the owner wants a real browser vs native feasibility comparison before committing to desktop packaging. The [browser qualification test](../benchmarks/browser/README.md) is the immediate next step; native-first below is the provisional baseline, not a final choice. Stable-browser compatibility, verified 128K workloads and actual memory/latency/failover determine the decision. Do not begin two production implementations simply to compare the options.
+
 ## Deployment and architecture
 
 - Distributable desktop application for Windows, Linux and macOS, with a self-contained executable/application bundle (no separate user-managed runtime installation). The interface may use web technology, but the inference worker is native and independent of a browser tab. Keep session, files and devices UX unchanged. Phone/browser spectator or microphone mode can remain optional, not a requirement for laptop compute.

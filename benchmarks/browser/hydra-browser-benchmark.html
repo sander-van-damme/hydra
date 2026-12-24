@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hydra — browserproef</title>
+<style>
+:root{color-scheme:light dark;--paper:#f8f5ed;--ink:#252c26;--muted:#62695f;--line:#cbd0c2;--panel:#fffdf6;--accent:#325c46;--accent-text:#fff;--warn:#865410}
+@media(prefers-color-scheme:dark){:root{--paper:#1c211d;--ink:#f4f3e8;--muted:#abb6aa;--line:#4a574d;--panel:#252d27;--accent:#a7d8b4;--accent-text:#17291f;--warn:#f0c482}}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:950px;margin:auto;padding:30px 20px 60px}h1,h2{font-family:Georgia,serif;line-height:1.16}h1{font-size:clamp(2rem,4vw,3rem);margin:0}h2{font-size:1.4rem;margin:0 0 15px}p{margin:10px 0}
+header{margin-bottom:26px;border-bottom:2px solid var(--ink);padding-bottom:20px}.eyebrow{font-weight:700;color:var(--muted);letter-spacing:.08em;text-transform:uppercase;font-size:.8rem}section{border:1px solid var(--line);border-radius:8px;padding:20px;margin:16px 0;background:var(--panel)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}.field{display:flex;flex-direction:column;gap:6px}label{font-weight:650}input,select,button{font:inherit;color:inherit}input,select{width:100%;border:1px solid var(--line);border-radius:5px;background:var(--paper);padding:10px}button{border:1px solid var(--accent);border-radius:5px;padding:10px 14px;cursor:pointer;background:var(--accent);color:var(--accent-text);font-weight:650}button.secondary{color:var(--ink);background:transparent;border-color:var(--line)}button:disabled{opacity:.48;cursor:default}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}.buttons{display:flex;gap:8px;flex-wrap:wrap;margin:15px 0}.notice{border-left:3px solid var(--warn);padding-left:12px;color:var(--warn);font-size:.92em}.muted{color:var(--muted);font-size:.92em}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}.metric{border-top:1px solid var(--line);padding:10px 0}.metric output{display:block;font: bold 1.65rem Georgia,serif}.metric span{font-size:.85em;color:var(--muted)}progress{width:100%;height:13px;accent-color:var(--accent)}pre{padding:12px;background:var(--paper);border:1px solid var(--line);overflow:auto;border-radius:4px;max-height:300px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}dl{display:grid;grid-template-columns:minmax(135px,1fr) 2fr;gap:7px 14px;margin:0}dt{font-weight:650}dd{margin:0;overflow-wrap:anywhere}#state{min-height:1.5em;font-weight:650}.ok{color:var(--accent)}.warn{color:var(--warn)}details{margin-top:12px}summary{cursor:pointer;font-weight:650}a{color:var(--accent)}@media(max-width:500px){section{padding:14px}dl{grid-template-columns:1fr;gap:2px}dd{margin-bottom:6px}} 
+</style>
+</head>
+<body>
+<main>
+<header><div class="eyebrow">Hydra · technische proef</div><h1>Kan deze browser Hydra draaien?</h1><p>Meet WebGPU, de daadwerkelijke GPU-bewerkingen en het bruikbare geheugen op dit toestel. Geen modeldownload, installatie of dataverzending.</p></header>
+<section><h2>Toestel en browser</h2><div class="field"><label for="label">Naam van dit toestel (optioneel)</label><input id="label" placeholder="Tiger, Linux-laptop, Chromebook…" autocomplete="off"></div><dl id="capabilities" style="margin-top:16px"></dl><p class="muted">De gemelde browserfeatures zijn indicaties, geen bewijs dat een model werkt. WebAssembly-multithreading vereist onder andere cross-origin isolation; een lokaal HTML-bestand kan verschillen van een correct geconfigureerde HTTPS-site.</p><button id="mic" class="secondary">Microfoon testen (optioneel)</button><p class="muted" id="micStatus">Vraagt alleen toegang; stopt de stream meteen. Geen opname.</p></section>
+<section><h2>GPU-proef</h2><div class="grid"><div class="field"><label for="target">Geheugen om te testen</label><select id="target"><option value="64" selected>64 MiB — snelle compatibiliteitsproef</option><option value="256">256 MiB</option><option value="512">512 MiB</option><option value="1024">1 GiB</option><option value="2048">2 GiB</option><option value="3072">3 GiB</option><option value="4096">4 GiB</option><option value="6144">6 GiB</option><option value="8192">8 GiB</option><option value="10240">10 GiB</option><option value="12288">12 GiB</option></select></div><div class="field"><label for="mode">Uitvoeringscontext</label><select id="mode"><option value="worker" selected>Dedicated Web Worker (aanbevolen)</option><option value="main">Hoofdthread (vergelijking)</option></select></div></div>
+<p class="notice">Begin met 64 MiB. Verhoog alleen stap voor stap, binnen je vrijwillig beschikbare geheugen en na het sluiten van zware apps. Grote allocaties kunnen je browser of grafische driver laten vastlopen. Stop bij vertraging, fouten of een onbruikbare desktop. Er wordt nooit automatisch verder gezocht naar het maximum.</p>
+<div class="buttons"><button id="start">Start GPU-proef</button><button id="stop" class="secondary" disabled>Stop en geef geheugen vrij</button></div>
+<div role="status" id="state" aria-live="polite">Klaar om te testen.</div><progress id="progress" value="0" max="1"></progress><div class="metrics"><div class="metric"><output id="filled">—</output><span>geschreven en gecontroleerd</span></div><div class="metric"><output id="checked">—</output><span>opnieuw bewerkt en gecontroleerd</span></div><div class="metric"><output id="rate">—</output><span>vulsnelheid (incl. GPU-synchronisatie)</span></div></div>
+<dl id="adapter"></dl>
+<details><summary>Testlog</summary><pre id="log">Nog geen test uitgevoerd.</pre></details>
+<p class="muted">De test houdt alle buffers tegelijk aan, vult elke buffer met pseudowillekeurige waarden, leest controlewaarden terug en bewerkt de buffers opnieuw terwijl ze allemaal bestaan. Het resultaat is een synthetische, door WebGPU bruikbare working set, niet het fysieke vrije VRAM. De driver kan geheugen uitplaatsen naar systeem-RAM. Dit bewijst geen LLM-capaciteit of tokensnelheid.</p>
+</section>
+<section><h2>Resultaten meenemen</h2><p>Voer dezelfde test per toestel én per browser uit. Het JSON-bestand bevat alle resultaten van deze pagina, inclusief fouten, adaptergegevens en browserversie. Alleen jij beslist of je het deelt.</p><div class="buttons"><button id="download" class="secondary">Download resultaten (JSON)</button><button id="copy" class="secondary">Kopieer resultaten</button></div><div id="copyStatus" class="muted" role="status"></div><details><summary>Resultaatgegevens</summary><pre id="json"></pre></details></section>
+<p class="muted">Volgende stap: bij een geslaagde proef hetzelfde model in <a href="https://pooled.run/" target="_blank" rel="noopener noreferrer">Pooled</a> testen. Vergelijk met native inference, dezelfde kwantisatie en werkelijk gevulde langere context.</p>
+</main>
+<script>
+"use strict";
+const VERSION = "1.0.0";
+const $ = id => document.getElementById(id);
+const mib = v => v == null ? "—" : (v >= 1024 ? (v/1024).toFixed(2)+" GiB" : v+" MiB");
+function putDL(el, entries) {
+  el.replaceChildren();
+  for (const [k,v] of entries) {
+    const dt=document.createElement("dt"), dd=document.createElement("dd");
+    dt.textContent=k; dd.textContent=v==null?"Niet beschikbaar":String(v); el.append(dt,dd);
+  }
+}
+function simdAvailable(){
+  // Minimal WebAssembly module returning a v128.const.
+  try {return WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,22,1,20,0,253,12,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,11]));}
+  catch {return false;}
+}
+const capabilities={
+  userAgent:navigator.userAgent, platform:navigator.userAgentData?.platform || navigator.platform || null,
+  secureContext:isSecureContext, pageProtocol:location.protocol, webGPU:!!navigator.gpu,
+  workers:typeof Worker==="function", webAssembly:typeof WebAssembly==="object", wasmSIMD:simdAvailable(),
+  crossOriginIsolated:globalThis.crossOriginIsolated===true, sharedArrayBuffer:typeof SharedArrayBuffer==="function",
+  logicalThreads:navigator.hardwareConcurrency??null, coarseDeviceMemoryGiB:navigator.deviceMemory??null,
+  microphoneAPI:!!navigator.mediaDevices?.getUserMedia, audioWorklet:typeof AudioWorkletNode==="function",
+  webRTC:typeof RTCPeerConnection==="function", indexedDB:typeof indexedDB!=="undefined",
+  opfsAPI:typeof navigator.storage?.getDirectory==="function"
+};
+const report={schemaVersion:VERSION,createdAt:new Date().toISOString(),deviceName:"",environment:capabilities,microphone:null,runs:[]};
+const bool = v => v ? "Ja" : "Nee";
+putDL($("capabilities"),[
+ ["Platform",capabilities.platform],["Browser",capabilities.userAgent],
+ ["Veilige context",bool(capabilities.secureContext)],["WebGPU API (hoofdthread)",bool(capabilities.webGPU)],
+ ["Web Workers",bool(capabilities.workers)],["WebAssembly / SIMD",bool(capabilities.webAssembly)+" / "+bool(capabilities.wasmSIMD)],
+ ["Cross-origin isolated / SharedArrayBuffer",bool(capabilities.crossOriginIsolated)+" / "+bool(capabilities.sharedArrayBuffer)],
+ ["Logische threads (browserindicatie)",capabilities.logicalThreads],
+ ["RAM-indicatie (grof, niet vrije RAM)",capabilities.coarseDeviceMemoryGiB==null?null:capabilities.coarseDeviceMemoryGiB+" GiB"],
+ ["Microfoon / AudioWorklet",bool(capabilities.microphoneAPI)+" / "+bool(capabilities.audioWorklet)],
+ ["WebRTC / IndexedDB / OPFS API",bool(capabilities.webRTC)+" / "+bool(capabilities.indexedDB)+" / "+bool(capabilities.opfsAPI)]
+]);
+function snapshot(){report.deviceName=$("label").value.trim();return JSON.stringify(report,null,2);}
+function renderReport(){$("json").textContent=snapshot();}
+$("label").addEventListener("input",renderReport);
+$("mic").addEventListener("click",async()=>{
+  $("mic").disabled=true;
+  let stream;
+  try {
+    if(!navigator.mediaDevices?.getUserMedia)throw Error("Geen microfoon-API in deze context.");
+    stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    report.microphone={ok:stream.getAudioTracks().length>0};
+    $("micStatus").textContent=report.microphone.ok?"Microfoontoegang bevestigd; tracks gestopt.":"Geen audiotrack ontvangen.";
+  }catch(e){report.microphone={ok:false,error:String(e)};$("micStatus").textContent=String(e);}
+  finally{stream?.getTracks().forEach(t=>t.stop());$("mic").disabled=false;renderReport();}
+});
+async function runGPU(config,emit,shouldStop){
+  const MiB=1048576;
+  const started=performance.now();
+  let adapter,device,pipeline,params,reader,lost,closed=false;
+  const buffers=[];
+  let phase="init",filledMiB=0,recheckedMiB=0,fillMs=0;
+  let outcome={targetMiB:config.targetMiB,mode:config.mode,startedAt:new Date().toISOString(),adapter:null,f16:null,errors:[],status:"running",filledMiB:0,recheckedMiB:0};
+  const err=(e)=>String(e?.message||e);
+  const assertActive=()=>{if(shouldStop())throw Error("Gestopt door gebruiker.");if(lost)throw Error("GPU device lost: "+lost.reason+" — "+lost.message);};
+  function withDeadline(promise,stage,ms=45000){
+    let timer;
+    return Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("Timeout: "+stage+" ("+(ms/1000)+"s)")),ms);})]).finally(()=>clearTimeout(timer));
+  }
+  async function scoped(fn){
+    device.pushErrorScope("out-of-memory"); device.pushErrorScope("validation");
+    let value,thrown;
+    try{value=await fn();}catch(e){thrown=e;}
+    const validation=await withDeadline(device.popErrorScope(),"validation error scope");
+    const oom=await withDeadline(device.popErrorScope(),"memory error scope");
+    if(thrown)throw thrown;
+    if(oom||validation)throw Error((oom?"Out of memory: ":"Validation: ")+(oom||validation).message);
+    assertActive();return value;
+  }
+  function limits(obj){
+    const keys=["maxBufferSize","maxStorageBufferBindingSize","maxComputeWorkgroupsPerDimension","maxComputeInvocationsPerWorkgroup","maxComputeWorkgroupSizeX","maxComputeWorkgroupStorageSize","maxStorageBuffersPerShaderStage","maxBindGroups"];
+    return Object.fromEntries(keys.map(k=>[k,obj?.[k]??null]));
+  }
+  function valueAt(i,seed,retouch){
+    let x=Math.imul((i^seed^0x9e3779b9)>>>0,0x85ebca6b)>>>0;
+    x=(x^(x>>>13))>>>0;
+    return retouch?(x^0x7f4a7c15)>>>0:x;
+  }
+  async function buildPipeline(code){
+    const shader=device.createShaderModule({code});
+    if(shader.getCompilationInfo){const info=await withDeadline(shader.getCompilationInfo(),"shader compile info");const issues=info.messages.filter(m=>m.type==="error");if(issues.length)throw Error(issues.map(x=>x.message).join("; "));}
+    return await withDeadline(device.createComputePipelineAsync({layout:"auto",compute:{module:shader,entryPoint:"main"}}),"pipeline compilation");
+  }
+  async function touch(buffer,size,seed,retouch){
+    assertActive();
+    await scoped(async()=>{
+      device.queue.writeBuffer(params,0,new Uint32Array([seed,retouch?1:0,0,0]));
+      const binding=device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer}},{binding:1,resource:{buffer:params}}]});
+      const encoder=device.createCommandEncoder();
+      const p=encoder.beginComputePass();p.setPipeline(pipeline);p.setBindGroup(0,binding);p.dispatchWorkgroups(Math.ceil(size/4/512));p.end();
+      const indices=[0,Math.floor(size/4/2),size/4-1];
+      for(let j=0;j<indices.length;j++)encoder.copyBufferToBuffer(buffer,indices[j]*4,reader,j*4,4);
+      device.queue.submit([encoder.finish()]);
+      await withDeadline(device.queue.onSubmittedWorkDone(),"GPU dispatch");
+      await withDeadline(reader.mapAsync(GPUMapMode.READ),"GPU readback");
+      try {
+        const got=new Uint32Array(reader.getMappedRange());
+        for(let j=0;j<indices.length;j++)if(got[j]!==valueAt(indices[j],seed,retouch))throw Error("GPU control sample mismatch at "+indices[j]);
+      }finally{reader.unmap();}
+    });
+  }
+  try{
+    if(!globalThis.isSecureContext)throw Error("Geen veilige context. Probeer HTTPS of localhost.");
+    if(!navigator.gpu)throw Error("WebGPU API ontbreekt in deze uitvoeringscontext.");
+    adapter=await withDeadline(navigator.gpu.requestAdapter({powerPreference:"high-performance"}),"requestAdapter",15000);
+    if(!adapter)throw Error("Geen bruikbare WebGPU-adapter: check browser, drivers en hardware.");
+    const a=adapter.info||{};
+    outcome.adapter={vendor:a.vendor||null,architecture:a.architecture||null,device:a.device||null,description:a.description||null,isFallbackAdapter:a.isFallbackAdapter??adapter.isFallbackAdapter??null,features:[...adapter.features].sort(),adapterLimits:limits(adapter.limits)};
+    emit("adapter",outcome.adapter);
+    assertActive();
+    device=await withDeadline(adapter.requestDevice({requiredFeatures:adapter.features.has("shader-f16")?["shader-f16"]:[]}),"requestDevice",15000);
+    device.lost.then(info=>{if(!closed){lost={reason:info.reason,message:info.message};outcome.errors.push("GPU device lost: "+info.reason+" "+info.message);emit("log",outcome.errors.at(-1));}});
+    device.addEventListener("uncapturederror",event=>{outcome.errors.push("Uncaptured GPU error: "+event.error.message);emit("log",outcome.errors.at(-1));});
+    outcome.adapter.deviceLimits=limits(device.limits);
+    emit("adapter",outcome.adapter);
+    assertActive();
+    outcome.f16={advertised:device.features.has("shader-f16"),tested:false,ok:null};
+    if(outcome.f16.advertised){
+      let out,read;
+      try{
+        await scoped(async()=>{
+          const p=await buildPipeline("enable f16; @group(0) @binding(0) var<storage,read_write> out:array<u32>; @compute @workgroup_size(1) fn main(){ let a:f16=f16(out[0]); let b:f16=1.5h; out[0]=u32(a*b*2.0h); }");
+          out=device.createBuffer({size:4,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC|GPUBufferUsage.COPY_DST});
+          device.queue.writeBuffer(out,0,new Uint32Array([2]));
+          read=device.createBuffer({size:4,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
+          const enc=device.createCommandEncoder(), pass=enc.beginComputePass();pass.setPipeline(p);pass.setBindGroup(0,device.createBindGroup({layout:p.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:out}}]}));pass.dispatchWorkgroups(1);pass.end();enc.copyBufferToBuffer(out,0,read,0,4);device.queue.submit([enc.finish()]);
+          await withDeadline(read.mapAsync(GPUMapMode.READ),"f16 readback");
+          try{if(new Uint32Array(read.getMappedRange())[0]!==6)throw Error("Incorrect f16 output");}finally{read.unmap();}
+        });
+        outcome.f16.ok=true;
+      }catch(e){outcome.f16.ok=false;outcome.f16.error=err(e);emit("log","FP16-proef: "+err(e));}
+      finally{outcome.f16.tested=true;out?.destroy();read?.destroy();}
+    }
+    emit("f16",outcome.f16);
+    assertActive();
+    const chunkMiB=Math.min(64,Math.floor(device.limits.maxStorageBufferBindingSize/MiB),Math.floor(device.limits.maxBufferSize/MiB),Math.floor(device.limits.maxComputeWorkgroupsPerDimension*512*4/MiB));
+    if(chunkMiB<1)throw Error("GPU-buffer- of dispatchlimieten te laag.");
+    outcome.chunkMiB=chunkMiB;
+    pipeline=await scoped(()=>buildPipeline(`
+struct Params { seed:u32, mode:u32, pad1:u32, pad2:u32 };
+@group(0) @binding(0) var<storage,read_write> data:array<u32>;
+@group(0) @binding(1) var<uniform> cfg:Params;
+@compute @workgroup_size(128)
+fn main(@builtin(global_invocation_id) gid:vec3<u32>){
+  let base=gid.x*4u;
+  for(var j=0u;j<4u;j++){
+    let i=base+j;
+    if(i<arrayLength(&data)){
+      if(cfg.mode==0u){let x=(i ^ cfg.seed ^ 0x9e3779b9u)*0x85ebca6bu;data[i]=x^(x>>13u);}
+      else{data[i]=data[i]^0x7f4a7c15u;}
+    }
+  }
+}`));
+    params=device.createBuffer({size:16,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+    reader=device.createBuffer({size:12,usage:GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST});
+    phase="fill"; const fillStart=performance.now();
+    emit("log","Vullen in blokken van "+chunkMiB+" MiB. Buffers blijven tegelijk leven.");
+    while(filledMiB<config.targetMiB){
+      assertActive();
+      const amount=Math.min(chunkMiB,config.targetMiB-filledMiB);
+      const size=amount*MiB,seed=(Math.imul(buffers.length+1,0x27d4eb2d)>>>0);
+      // Retain every buffer even if its first dispatch fails, for cleanup.
+      let buffer;
+      await scoped(async()=>{buffer=device.createBuffer({size,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC});buffers.push({buffer,size,seed,amount});});
+      await touch(buffer,size,seed,false);
+      filledMiB+=amount;fillMs=performance.now()-fillStart;
+      emit("progress",{phase,filledMiB,recheckedMiB,fillMs});
+      await new Promise(resolve=>setTimeout(resolve,15));
+    }
+    phase="retouch"; const recheckStart=performance.now();
+    emit("log","Alle buffers bestaan tegelijk. Tweede volledige GPU-bewerkingsronde.");
+    for(const item of buffers){
+      assertActive();
+      await touch(item.buffer,item.size,item.seed,true);
+      recheckedMiB+=item.amount;
+      emit("progress",{phase,filledMiB,recheckedMiB,fillMs});
+      await new Promise(resolve=>setTimeout(resolve,15));
+    }
+    outcome.recheckMs=Math.round(performance.now()-recheckStart);
+    assertActive();
+    if(outcome.errors.length)throw Error("GPU-fouten opgetreden; resultaat niet betrouwbaar.");
+    outcome.status="passed";
+  }catch(e){outcome.status=shouldStop()?"cancelled":"failed";outcome.failurePhase=phase;outcome.errors.push(err(e));emit("log",err(e));}
+  finally{
+    outcome.filledMiB=filledMiB;outcome.recheckedMiB=recheckedMiB;outcome.fillMs=Math.round(fillMs);outcome.fillGiBps=fillMs?+(filledMiB/1024/(fillMs/1000)).toFixed(3):null;outcome.totalMs=Math.round(performance.now()-started);
+    closed=true;for(const x of buffers){try{x.buffer.destroy();}catch{}}
+    try{params?.destroy();reader?.destroy();device?.destroy();}catch{}
+    emit("done",outcome);
+  }
+}
+let active=null, latestGpu=null, latestF16=null, liveLog=[];
+function renderAdapter(){
+  if(!latestGpu){$("adapter").replaceChildren();return;}
+  putDL($("adapter"),[
+    ["GPU-adapter",[latestGpu.vendor,latestGpu.architecture,latestGpu.device,latestGpu.description].filter(Boolean).join(" / ")||"Niet gemeld"],
+    ["Software fallback",latestGpu.isFallbackAdapter==null?"Onbekend":bool(latestGpu.isFallbackAdapter)],
+    ["Max. buffer (adapter)",latestGpu.adapterLimits?.maxBufferSize!=null?mib(Math.floor(latestGpu.adapterLimits.maxBufferSize/1048576)):null],
+    ["Max. storage binding (device)",latestGpu.deviceLimits?.maxStorageBufferBindingSize!=null?mib(Math.floor(latestGpu.deviceLimits.maxStorageBufferBindingSize/1048576)):null],
+    ["Shader f16",latestF16?(latestF16.advertised?(latestF16.ok?"Getest: werkt":"Gemeld, proef faalde"):"Niet ondersteund"):(latestGpu.features.includes("shader-f16")?"Gemeld (nog niet getest)":"Niet gemeld")]
+  ]);
+}
+function log(message){liveLog.push(new Date().toLocaleTimeString()+"  "+message);$("log").textContent=liveLog.join("\n");$("log").scrollTop=$("log").scrollHeight;}
+function handle(id,type,data){
+  if(!active||active.id!==id)return;
+  switch(type){
+    case "log":log(data);break;
+    case "adapter":latestGpu=data;renderAdapter();break;
+    case "f16":latestF16=data;renderAdapter();break;
+    case "progress":
+      active.progress=data;
+      $("filled").textContent=mib(data.filledMiB);$("checked").textContent=mib(data.recheckedMiB);
+      $("rate").textContent=data.fillMs?(data.filledMiB/1024/(data.fillMs/1000)).toFixed(2)+" GiB/s":"—";
+      $("progress").value=(data.filledMiB+data.recheckedMiB)/(active.config.targetMiB*2);
+      $("state").textContent=(data.phase==="fill"?"GPU-geheugen vullen":"Buffers opnieuw bewerken")+" — "+mib(data.phase==="fill"?data.filledMiB:data.recheckedMiB)+" / "+mib(active.config.targetMiB);
+      break;
+    case "done":
+      if(active.killTimer)clearTimeout(active.killTimer);
+      active.worker?.terminate();if(active.url)URL.revokeObjectURL(active.url);
+      data.finishedAt=new Date().toISOString();report.runs.push(data);
+      $("filled").textContent=mib(data.filledMiB);$("checked").textContent=mib(data.recheckedMiB);
+      $("rate").textContent=data.fillGiBps!=null?data.fillGiBps+" GiB/s":"—";
+      $("state").textContent=data.status==="passed"?"Geslaagd — "+mib(data.targetMiB)+" gevuld én opnieuw bewerkt.":data.status==="cancelled"?"Gestopt. Geheugen vrijgegeven of worker beëindigd.":"Mislukt — "+(data.errors?.at(-1)||"onbekende fout");
+      $("state").className=data.status==="passed"?"ok":"warn";
+      log("Einde: "+data.status+".");
+      active=null;$("start").disabled=false;$("stop").disabled=true;$("target").disabled=false;$("mode").disabled=false;renderReport();break;
+  }
+}
+$("start").addEventListener("click",async()=>{
+ if(active)return;
+ const targetMiB=Number($("target").value),mode=$("mode").value;
+ if(!Number.isInteger(targetMiB)||targetMiB<64||targetMiB>12288)return;
+ if(targetMiB>=2048&&!confirm("Je test "+mib(targetMiB)+". Dit kan de browser of GPU-driver laten vastlopen. Alleen doorgaan als dit binnen je beschikbare RAM/VRAM-budget past."))return;
+ const id=Date.now(),config={targetMiB,mode};
+ active={id,config,cancelled:false,progress:{filledMiB:0,recheckedMiB:0}};
+ latestGpu=null;latestF16=null;renderAdapter();liveLog=[];$("log").textContent="";$("progress").value=0;
+ $("filled").textContent="0 MiB";$("checked").textContent="0 MiB";$("rate").textContent="—";
+ $("state").className="";$("state").textContent="WebGPU-adapter aanvragen…";
+ $("start").disabled=true;$("stop").disabled=false;$("target").disabled=true;$("mode").disabled=true;
+ log("Start: "+mib(targetMiB)+" / "+mode);
+ if(mode==="worker"){
+   try{
+     const code=runGPU.toString()+"\nlet stop=false; self.onmessage=e=>{if(e.data.type==='stop'){stop=true;return;}if(e.data.type==='start'){runGPU(e.data.config,(type,data)=>self.postMessage({type,data}),()=>stop);}};";
+     active.url=URL.createObjectURL(new Blob([code],{type:"text/javascript"}));
+     const w=active.worker=new Worker(active.url);
+     w.onmessage=e=>handle(id,e.data.type,e.data.data);
+     w.onerror=e=>handle(id,"done",{...config,status:"failed",filledMiB:active?.progress.filledMiB||0,recheckedMiB:active?.progress.recheckedMiB||0,adapter:latestGpu,f16:latestF16,errors:[e.message||"Worker error"]});
+     w.postMessage({type:"start",config});
+   }catch(e){handle(id,"done",{...config,status:"failed",filledMiB:0,recheckedMiB:0,errors:[String(e)]});}
+ }else await runGPU(config,(type,data)=>handle(id,type,data),()=>!active||active.id!==id||active.cancelled);
+});
+$("stop").addEventListener("click",()=>{
+ if(!active)return;active.cancelled=true;$("stop").disabled=true;$("state").textContent="Stoppen na huidige GPU-opdracht…";
+ if(active.worker){
+   active.worker.postMessage({type:"stop"});
+   const id=active.id;
+   active.killTimer=setTimeout(()=>{if(active?.id!==id)return;handle(id,"done",{...active.config,status:"cancelled",filledMiB:active.progress.filledMiB,recheckedMiB:active.progress.recheckedMiB,adapter:latestGpu,f16:latestF16,errors:["Worker beëindigd na timeout; niet voltooid."]});},5000);
+ }
+});
+$("download").addEventListener("click",()=>{
+ const a=document.createElement("a"),url=URL.createObjectURL(new Blob([snapshot()],{type:"application/json"}));
+ a.href=url;a.download="hydra-browser-"+new Date().toISOString().replaceAll(":","-")+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+});
+$("copy").addEventListener("click",async()=>{
+ try{await navigator.clipboard.writeText(snapshot());$("copyStatus").textContent="Gekopieerd.";}
+ catch{$("copyStatus").textContent="Kopiëren niet beschikbaar. Gebruik Download resultaten.";}
+});
+renderReport();
+</script>
+</body>
+</html>
