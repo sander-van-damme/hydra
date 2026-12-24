@@ -1,6 +1,6 @@
 # Hydra browser qualification
 
-Date: 2026-12-24. The owner reopened the browser versus native deployment decision. Native-first remains the provisional baseline until this comparison is complete, not a final architecture lock.
+Date: 2026-12-24. Historical browser-compute qualification; native-first compute is now confirmed. A browser client for mobile microphone/session participation is required, but browser inference is conditional on the chosen engine supporting it, without a separate inference implementation. This test remains available for targeted compatibility research, not a Stage 0 blocker.
 
 ## Lightweight test (no model download)
 
@@ -17,7 +17,7 @@ The current HTML is a synthetic qualification tool; JavaScript syntax and missin
 
 - Browser (Pooled) vs its native CLI: use identical supported Qwen checkpoints, weight precision and context, actual filled 32K/64K/128K, same peer topology, network and transcript replay. Record per-node RAM/VRAM, CPU, first-token/prefill, sustained decode, decision-to-note latency, model loading peak, cache growth/rebuild, GPU device loss, and reconnect/failover. Native WebGPU still shares driver constraints; compare as appropriate with Strata and a native distributed alternative (see native-inference.md).
 - Test CPU/WASM transcription separately on a non-WebGPU peer, then native Whisper, against the same anonymized/public audio; measure quality, sustained real-time factor and interference with LLM duties. Prove real microphone capture and LAN data sharing and cache persistence in the actual deployed HTTPS/offline setup, not only API availability.
-- Browser-first is a viable decision only if the intended room can actually meet note quality, concurrent sustained workload, context memory and reliability requirements on stable browsers without bespoke experimental process flags. A browser without acceleration can still participate for notes/files/microphone or validated CPU tasks. If key devices fail GPU/long-context qualification or recovery, prioritize native or benchmark a browser UI with an optional native compute node. A hybrid must not imply two unrelated inference engines in the final product.
+- These browser-compute tests are optional unless the selected native engine has a practical compatible WebGPU/WASM build. Required browser client acceptance is authenticated same-room joining, secure microphone capture and session interaction, including offline LAN. No independent browser inference engine.
 
 ## Reference compatibility snapshot
 
