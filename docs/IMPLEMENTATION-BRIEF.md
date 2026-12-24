@@ -2,6 +2,8 @@
 
 Status: product brief, updated 2026-12-24. The owner has authorized the first practical feasibility sprint, to be executed when a coding agent receives the assignment. Start with [FEASIBILITY-SPRINT.md](FEASIBILITY-SPRINT.md), which extends Stage 0 with isolated audio and browser/native communication experiments. This is not authorization to build the complete application yet. Product decisions confirmed on 2026-12-23 are recorded in section 2; remaining proposals are not approved requirements until the owner confirms them. When approved, the first execution task is Stage 0. Do not start implementation merely because this document exists.
 
+Stage 0 measurements are recorded in the [feasibility results](FEASIBILITY-RESULTS.md). The [reproduction kit](../benchmarks/feasibility/README.md) covers the Cloud experiments and physical qualifications still needed.
+
 ## 1. Objective and fixed requirements
 
 Build an original, local-first desktop companion for in-person tabletop role-playing sessions. A group joins one reusable permanent Hydra room and contributes microphone streams and/or compute. Hydra automatically captures, transcribes and makes useful, editable session notes as play unfolds. It also provides a small shared file workspace. No user should have to manage inference rooms, choose model layers, or routinely restart jobs.

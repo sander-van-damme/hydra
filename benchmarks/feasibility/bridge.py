@@ -25,7 +25,7 @@ def run(args, result):
         source = "Publieke spraaktest. Bronfragment uit transcript:\n" + hypothesis
         decision, result["decision_metrics"] = chat(BASE, MODEL, source +
             "\nIs dit transcript verstaanbaar genoeg om één verslagzin te schrijven? "
-            "Antwoord met JSON met de booleaanse sleutel write.", 16, schema=DECISION_SCHEMA)
+            "Antwoord met JSON met de booleaanse sleutel write.", 16, schema=DECISION_SCHEMA, timeout=args.llm_timeout)
         try:
             value = json.loads(decision)
             result["decision"] = value["write"] if type(value["write"]) is bool else None
@@ -34,7 +34,7 @@ def run(args, result):
         if result["decision"]:
             note, result["note_metrics"] = chat(BASE, MODEL, source +
                 "\nSchrijf in één Nederlandse zin iets dat feitelijk werd gezegd. "
-                "Antwoord met een JSON-object met sleutel note.", 48, schema=SCHEMA)
+                "Antwoord met een JSON-object met sleutel note.", 48, schema=SCHEMA, timeout=args.llm_timeout)
             try:
                 value = json.loads(note)
                 result["has_structured_note"] = isinstance(value["note"], str) and bool(value["note"])
@@ -47,6 +47,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("jfk", "libri", "whisper", "weights", "llama", "llm-weights", "work"):
         parser.add_argument("--" + name, required=True, type=Path)
+    parser.add_argument("--llm-timeout", type=int, default=540, help="Wall deadline per LLM request")
     args = parser.parse_args()
     require_offline()
     args.backend, args.language, args.threads, args.timeout = "native", "en", 2, 180

@@ -48,6 +48,13 @@ if __name__ == "__main__":
             emit(dict(result, status="FAIL", detail=str(exc), finished_at=utc()))
             raise SystemExit(1)
         emit(dict(result, status="PASS", finished_at=utc()))
-        run = subprocess.run([sys.executable, str(Path(__file__).with_name("replay.py")),
-                              "--context", str(args.context), *args.replay_args[1:]], timeout=720)
+        started = utc()
+        try:
+            run = subprocess.run([sys.executable, str(Path(__file__).with_name("replay.py")),
+                                  "--context", str(args.context), *args.replay_args[1:]], timeout=720)
+        except subprocess.TimeoutExpired:
+            emit({"id": "replay-deadline", "started_at": started, "finished_at": utc(),
+                  "status": "FAIL", "evidence": "measured", "workload": "Bounded replay",
+                  "deadline_seconds": 720, "weights_sha256": result["weights_sha256"]})
+            raise SystemExit(1)
         raise SystemExit(run.returncode)

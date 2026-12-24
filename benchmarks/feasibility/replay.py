@@ -117,7 +117,8 @@ def replay(args, tokenizer, items, result):
         except OverflowError:
             result["overflow_at_turn"] = end
             return
-        text, metrics = chat(args.base, args.model, decision, DECISION_RESERVE, schema=DECISION_SCHEMA)
+        text, metrics = chat(args.base, args.model, decision, DECISION_RESERVE,
+                             schema=DECISION_SCHEMA, timeout=args.request_timeout)
         try:
             parsed = json.loads(text)
         except ValueError:
@@ -141,7 +142,8 @@ def replay(args, tokenizer, items, result):
             except OverflowError:
                 result["overflow_at_turn"] = end
                 return
-            note, row["note_metrics"] = chat(args.base, args.model, prompt, args.reserve, schema=SCHEMA)
+            note, row["note_metrics"] = chat(args.base, args.model, prompt, args.reserve, schema=SCHEMA,
+                                                  timeout=args.request_timeout)
             try:
                 parsed = json.loads(note)
                 if set(parsed) != {"note"} or not isinstance(parsed["note"], str):
@@ -194,6 +196,7 @@ def main():
     parser.add_argument("--detail", choices=("beknopte", "uitgebreide"), default="beknopte")
     parser.add_argument("--prompt-version", type=int, choices=(1, 2), default=1)
     parser.add_argument("--context", type=int, default=2048)
+    parser.add_argument("--request-timeout", type=int, default=120)
     parser.add_argument("--reserve", type=int, default=96)
     parser.add_argument("--limit", type=int)
     parser.add_argument("--turn-s", type=float, default=30)

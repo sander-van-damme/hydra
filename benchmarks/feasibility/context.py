@@ -54,28 +54,39 @@ def main():
     runtime.add_argument("--skippy", type=Path)
     runtime.add_argument("--llama", type=Path, help="Local llama-server CPU comparator")
     runtime.add_argument("--endpoint", help="Already admitted local stage-zero HTTP endpoint; requires --once")
+    runtime.add_argument("--tokenizer-only", action="store_true", help="Count the intended fixture without inference")
     parser.add_argument("--model-id", default=MODEL, help="Override the model ID for an external stage-zero API")
-    parser.add_argument("--weights", required=True, type=Path)
+    parser.add_argument("--weights", type=Path)
     parser.add_argument("--tokenizer", required=True, type=Path)
     parser.add_argument("--profile", choices=["qwen25", "qwen35"], required=True)
     parser.add_argument("--context", type=int, required=True)
     parser.add_argument("--fill", type=int, required=True)
-    parser.add_argument("--work", type=Path, required=True)
+    parser.add_argument("--work", type=Path)
     parser.add_argument("--timeout", type=int, default=180)
     parser.add_argument("--once", action="store_true", help="Only cold fill and continuation")
     args = parser.parse_args()
-    if not args.endpoint:
-        require_offline()
-        if args.model_id != MODEL:
-            parser.error("--model-id is for the external stage-zero API.")
-
-    elif not args.once:
-        parser.error("Use --once with --endpoint. Restart physical workers explicitly.")
+    if not args.tokenizer_only:
+        if not args.weights or not args.work:
+            parser.error("Inference requires a model artifact and work directory.")
+        if not args.endpoint:
+            require_offline()
+            if args.model_id != MODEL:
+                parser.error("--model-id is for the external stage-zero API.")
+        elif not args.once:
+            parser.error("Use --once with --endpoint. Restart physical workers explicitly.")
     if args.fill < 128 or args.fill + 128 > args.context:
         parser.error("Choose a fill at least 128 tokens and leave 128 tokens of headroom.")
     from tokenizers import Tokenizer
+    started = utc()
     tokenizer = Tokenizer.from_file(str(args.tokenizer))
     prefix, question = make_prompt(tokenizer, args.profile, args.fill, args.context)
+    if args.tokenizer_only:
+        tokens = check_capacity(tokenizer, args.profile, prefix + question, 48, args.context)
+        emit({"id": "context-tokenizer-preflight", "started_at": started, "finished_at": utc(),
+              "status": "PASS", "evidence": "tokenizer-only", "workload": "Three planted facts, synthetic fill",
+              "context_limit_tokens": args.context, "prompt_tokens": tokens, "output_reserve_tokens": 48,
+              "tokenizer_sha256": sha256(args.tokenizer)})
+        return 0
     args.work.mkdir()
     binary = args.skippy or args.llama
     cmd = None
