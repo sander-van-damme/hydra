@@ -1,5 +1,7 @@
 # Track 3 — Whisper in browsers and real-time failover
 
+> **Historical assignment — superseded for Hydra on 2026-12-25.** Standalone browser Whisper runtime, streaming and model/resource qualification now belong to [hydra-mesh/transcription](https://github.com/hydra-mesh/transcription/blob/main/docs/IMPLEMENTATION-NOTES.md). The selected model families are large-v3 and large-v3-turbo only (smaller models may be diagnostic controls). The [coordinated research brief](README.md) governs current ownership; preserve previous evidence, reuse the new library and profiles, do not delegate this standalone work again. Cross-device task assignment, RAM replay and session fencing remain Hydra integration.
+
 Read [common brief](README.md), [audio and failover](../audio-and-failover.md) and historical results. Own `benchmarks/research/whisper/`. Earlier native Whisper and Mesh ASR measurements are baselines, not browser proof. Keep full multilingual **Whisper large-v3** as intended quality reference. Faster-whisper is an optimized implementation, not intrinsically a smaller model; compare identical checkpoint/quantization where possible. Browser-first: no native ASR dependency for an all-browser room.
 
 ## Compare existing implementations
