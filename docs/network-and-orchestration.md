@@ -1,6 +1,6 @@
 # Communication and orchestration — research and prototype proposal
 
-Status: 2026-12-24 research, not a final library choice. Native-first compute with one shared platform-neutral core/web UI and a required mobile browser microphone/session client is confirmed. Native/browser transport interoperability on one authenticated room is required; browser LLM compute is conditional on the selected engine, not a rival engine. Compare existing native networking and browser bridges without duplicating the product.
+Status: 2026-12-25 update. Mesh LLM is the preferred reuse candidate, not a final library choice; [feasibility sprint 3](FEASIBILITY-SPRINT-3.md) tests native plugin channels, streams, peer lifecycle, Mesh-managed 3+ stage inference, live transcription and a browser gateway. Skippy is the preferred inference engine following the measured sprint 2 comparison. Native-first compute with one shared platform-neutral core/web UI and a required mobile browser microphone/session client is confirmed. Native/browser transport interoperability on one authenticated room is required; browser LLM compute is conditional on the selected engine, not a rival engine. Compare existing native networking and browser bridges without duplicating the product.
 
 ## Architecture and requirements
 
@@ -38,7 +38,7 @@ Its developer [2026-09-28 wire-lab benchmark](https://github.com/Nehanth/pooled/
 
 ## Candidate priority and integration paths
 
-1. First inspect Mesh LLM's discovery, transport, identity, model inventory and split runtime interfaces, and test reuse for the native control plane. If Pooled is the winning engine, inspect its analogous room/wire interfaces. Preserve the selected engine's specialized activation path.
+1. First test Mesh LLM's existing host and external plugin API for generic channels, bulk transfers, negotiated streams and peer events; its SDK and extracted transport/membership crates are alternatives if necessary. Preserve Skippy's specialized activation path. See the [sprint 3 assignment](FEASIBILITY-SPRINT-3.md).
 2. Prototype the simplest compatible browser-to-native audio/session channel. Consider WebRTC media and DataChannels (or another suitable secure local transport) with native endpoints, using common Hydra IDs, authentication and message contracts. Trystero/PeerJS/Pooled are browser networking references; do not mandate a second mesh or reproduce a separate browser product.
 3. Compare native Iroh/QUIC, Rust libp2p or another demonstrated alternative if the selected engine's transport is not reusable. Consider a lightweight local WebRTC/signaling endpoint for phones. Choose by actual interoperability, offline reliability, latency and implementation cost.
 4. Choose one validated control-plane solution; keep adapters small and typed. If the inference engine requires its own specialized wire, share room identity/authentication and peer lifecycle wherever feasible instead of duplicating signaling and room entry. Do not force tensor traffic through generic pub/sub, RPC or CRDT APIs merely for architectural purity. A reusable network boundary should make it possible to swap inference engines without rewriting document/audio modules.
