@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -43,10 +44,12 @@ if __name__ == "__main__":
     prepare()
     binary = mesh_bundle()
     report = args.report.resolve()
+    chromium = shutil.which("google-chrome") if platform.system() == "Linux" else None
+    browser_options = ["--chromium", chromium] if chromium else []
     with report.open("wb") as stream:
         process = subprocess.run([sys.executable, str(Path(__file__).with_name("lab.py")),
                                   "--mesh", str(binary), "--work", str(LAB / "ci-run"),
-                                  "--browser", *args.browser], stdout=stream, timeout=220)
+                                  "--browser", *args.browser, *browser_options], stdout=stream, timeout=220)
     data = json.loads(report.read_text())
     print(json.dumps(data))
     raise SystemExit(process.returncode or any(row["status"] != "PASS" for row in data.get("browsers", [])))

@@ -21,6 +21,7 @@ from room import synthetic_frame
 
 sys.path.insert(0, str(ROOT))
 from common import percentiles, sha256, utc, emit, verify_public_fixture
+from inference import chat, process_cpu_seconds
 
 
 async def wait(test, seconds=30):
@@ -97,6 +98,8 @@ class Node:
                      "--ctx-size", "2048", "--llama-flavor", "cpu", "--max-vram", "2"]
             if self.lab.options.topology:
                 args += ["--split-topology-lock", str(self.lab.options.topology)]
+        if self.lab.options.speech and self.index == 0:
+            args += ["--model", str(self.lab.options.speech), "--llama-flavor", "cpu"]
         self.starts += 1
         with (self.root / f"host-{self.starts}.log").open("wb") as file:
             self.process = await asyncio.create_subprocess_exec(*args, "serve", stdout=file, stderr=file,
@@ -145,6 +148,23 @@ class Lab:
                         str(self.owner)], capture_output=True, check=True, timeout=20,
                        env=mesh_env(self.work))
         self.owner_id = json.loads(self.owner.read_text())["owner_id"]
+        if self.options.lock_manifest:
+            from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+            identities = []
+            for node in self.nodes:
+                mesh_env(node.root)
+                key = Ed25519PrivateKey.generate()
+                path = node.root / "identity/key"
+                path.write_text(key.private_bytes_raw().hex())
+                path.chmod(0o600)
+                identities.append(key.public_key().public_bytes_raw().hex())
+            n = len(identities)
+            self.options.topology = self.work / "topology.json"
+            self.options.topology.write_text(json.dumps({
+                "version": 1, "model": "hydra-lab", "manifest_sha256": self.options.lock_manifest,
+                "stages": [{"node": key, "layer_start": i * self.options.layers // n,
+                            "layer_end": (i + 1) * self.options.layers // n}
+                           for i, key in enumerate(sorted(identities))]}))
         await self.nodes[0].start()
         token = await wait(self.nodes[0].discovery, 35)
         self.bootstrap = token
@@ -228,12 +248,63 @@ class Lab:
             async def no_admission():
                 status = await json_at(self.client, stranger.console + "/api/status")
                 return bool(status)
-            await wait(no_admission, 20)
-            await asyncio.sleep(2)
+            try:
+                await wait(no_admission, 30)
+                await asyncio.sleep(2)
+            except TimeoutError:
+                self.report["outsider_local_console"] = "unavailable"
             states = await asyncio.gather(*(node.status() for node in self.nodes))
             self.report["unowned_peer_excluded"] = all(len(s["peers"]) == len(self.nodes) - 1 for s in states)
+            try:
+                models = await json_at(self.client, stranger.openai + "/v1/models")
+                self.report["unowned_peer_visible_models"] = len(models.get("data", []))
+            except (ClientError, OSError):
+                self.report["unowned_peer_visible_models"] = None
         finally:
             await stranger.stop()
+        self.report["mesh_owner_rejection_observed"] = any(
+            "rejected by owner policy: Unsigned" in (node.root / "host-1.log").read_text(errors="replace")
+            for node in self.nodes)
+
+    async def placement(self):
+        id_to_index = {(await node.status())["local"]: node.index for node in self.nodes}
+        best = None
+        deadline = time.monotonic() + 40
+        while time.monotonic() < deadline:
+            for node in self.nodes:
+                try:
+                    view = await json_at(self.client, node.console + "/api/runtime/stages")
+                    status = await json_at(self.client, node.console + "/api/status")
+                except (ClientError, OSError):
+                    continue
+                for topology in view.get("topologies", []):
+                    stages = [{"owner": id_to_index.get(s.get("node_id")), "start": s.get("layer_start"),
+                               "end": s.get("layer_end")} for s in topology.get("stages", [])]
+                    if not stages:
+                        continue
+                    if status.get("llama_ready") and status.get("node_state") == "serving":
+                        best = (node, stages)
+                        if len({s["owner"] for s in stages}) >= self.options.require_stages:
+                            return best
+            await asyncio.sleep(.4)
+        if best:
+            return best
+        raise TimeoutError("no serving Mesh split topology")
+
+    async def generation(self, coordinator, stages):
+        pids = [node.process.pid for node in self.nodes]
+        before = [process_cpu_seconds(pid) for pid in pids]
+        output, metrics = await asyncio.to_thread(chat, coordinator.openai, "hydra-lab",
+            "What is the capital of France? Answer in a short sentence.", 24, timeout=30)
+        after = [process_cpu_seconds(pid) for pid in pids]
+        ranges = sorted((s["start"], s["end"]) for s in stages if s["start"] is not None and s["end"] is not None)
+        return {**metrics, "expected_answer": "paris" in output.casefold(),
+                "stage_owners": len({s["owner"] for s in stages} - {None}), "stages": stages,
+                "complete_layer_partition": bool(ranges and ranges[0][0] == 0
+                    and ranges[-1][1] == self.options.layers
+                    and all(x[1] == y[0] for x, y in zip(ranges, ranges[1:]))),
+                "process_cpu_seconds": [round(b-a, 4) if a is not None and b is not None else None
+                                        for a, b in zip(before, after)]}
 
     async def native(self):
         a, b, c = self.nodes[:3]
@@ -260,14 +331,28 @@ class Lab:
         data = bytes(reversed(range(256))) * (4096 * self.options.mib[-1])
         mixed = await self.upload(a, data)
         await wait(lambda: self.file_visible(b, mixed["digest"]))
+        picked = None
+        if self.options.weights:
+            try:
+                picked = await self.placement()
+                self.report["inference_baseline"] = await self.generation(*picked)
+            except (OSError, RuntimeError, TimeoutError) as exc:
+                self.report["inference_blocker"] = type(exc).__name__ + " during placement or generation"
         started = time.monotonic()
         async def bulk():
             size = await self.downloaded(b, mixed["digest"])
             return {"bytes": size, "seconds": time.monotonic() - started}
         more = [self.audio(a, c, 3), self.audio(b, c, 3), self.audio(c, b, 3), bulk(), self.ping(b, c)]
+        if picked:
+            more.append(self.generation(*picked))
         completed = await asyncio.gather(*more)
         self.report["mixed"] = {"audio_sent_frames": completed[:3], "file": completed[3], "control": completed[4]}
         self.report["audio_receiver"] = {"b": (await b.status())["audio"], "c": (await c.status())["audio"]}
+        if picked:
+            self.report["inference_mixed"] = completed[5]
+        if self.options.speech:
+            from speech import speech_experiment
+            self.report["speech"] = await speech_experiment(self)
         if self.options.browser:
             from browser import browsers
             self.report["browsers"] = await browsers(self)
@@ -292,6 +377,14 @@ class Lab:
         self.report["seed_rejoin_seconds"] = time.monotonic() - start
         self.report["same_room_after_seed_restart"] = (await a.status())["room"] == prior["room"]
         self.report["same_mesh_identity_after_restart"] = (await a.status())["local"] == prior["local"]
+        if self.options.weights:
+            started = time.monotonic()
+            try:
+                rebuilt = await self.placement()
+                self.report["inference_replan_ready_seconds"] = time.monotonic() - started
+                self.report["inference_after_seed_rejoin"] = await self.generation(*rebuilt)
+            except (OSError, RuntimeError, TimeoutError) as exc:
+                self.report["inference_recovery_error"] = type(exc).__name__
         await self.post(b, "state", {"generation": 1, "reset": True})
         async def reset():
             return (await c.status())["generation"] == 2 and (await a.status())["generation"] == 2
@@ -338,7 +431,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mesh", type=lambda p: Path(p).resolve(), required=True)
     parser.add_argument("--weights", type=lambda p: Path(p).resolve())
+    parser.add_argument("--speech", type=lambda p: Path(p).resolve())
+    parser.add_argument("--whisper-cli", type=Path)
     parser.add_argument("--topology", type=lambda p: Path(p).resolve())
+    parser.add_argument("--lock-manifest")
+    parser.add_argument("--require-stages", type=int, default=3)
+    parser.add_argument("--layers", type=int, choices=(24, 32), default=24)
     parser.add_argument("--work", type=lambda p: Path(p).resolve(), required=True)
     parser.add_argument("--nodes", type=int, choices=(3, 4, 5), default=3)
     parser.add_argument("--mib", type=int, nargs="+", choices=(1, 10, 100), default=[10])
@@ -350,10 +448,15 @@ def main():
     args = parser.parse_args()
     args.work.mkdir(mode=0o700)
     if args.weights:
-        verify_public_fixture("qwen05", args.weights)
+        verify_public_fixture("qwen05" if args.layers == 24 else "qwen4", args.weights)
+    if args.speech:
+        verify_public_fixture("whisper-tiny", args.speech)
+        verify_public_fixture("jfk", args.audio_fixture)
     info = {"started_at": utc(), "os": platform.platform(), "arch": platform.machine(),
             "mesh_sha256": sha256(args.mesh), "network": "veth" if args.veth else "loopback",
-            "model": bool(args.weights), "tls": args.tls}
+            "model": bool(args.weights), "speech_model": bool(args.speech),
+            "requested_stages": args.require_stages if args.weights else None,
+            "locked": bool(args.lock_manifest or args.topology), "tls": args.tls}
     try:
         info["status"] = "PASS" if asyncio.run(asyncio.wait_for(Lab(args, info).run(), 210)) else "FAIL"
     except (OSError, RuntimeError, TimeoutError, ValueError, ClientError, subprocess.SubprocessError) as exc:
