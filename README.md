@@ -4,7 +4,7 @@
 
 Hydra is a native-first, local-first workspace for in-person tabletop role-playing sessions. The devices around a table cooperate to capture clearer audio, run local AI, maintain shared session notes, and exchange files. Each connected device is a head of the Hydra.
 
-> Project status: Stage 0 compared Skippy and Prima.cpp on real Cloud CPU runs. The [sprint 2 results](docs/FEASIBILITY-SPRINT-2-RESULTS.md) record the Skippy three-stage fix and remaining native Windows, phone and 35B/128K gates. Skippy is the preferred engine; the [sprint 3 assignment](docs/FEASIBILITY-SPRINT-3.md) tests reuse of Mesh LLM's modular network, plugin and orchestration facilities. See the [reproduction kit](benchmarks/feasibility/README.md) and [implementation brief](docs/IMPLEMENTATION-BRIEF.md).
+> Project status: Stage 0 recommends Mesh LLM with an external Hydra plugin and Skippy as the inference engine. The [sprint 3 results](docs/FEASIBILITY-SPRINT-3-RESULTS.md) record three- and four-owner CPU inference, authenticated files and PCM, browser interoperability and remaining recovery, transcription and physical LAN gates. The [sprint 2 results](docs/FEASIBILITY-SPRINT-2-RESULTS.md) retain the standalone engine comparison and physical GPU/35B qualification. See the [reproduction kit](benchmarks/feasibility/README.md) and [implementation brief](docs/IMPLEMENTATION-BRIEF.md).
 
 ## Product direction
 
