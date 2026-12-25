@@ -1,5 +1,7 @@
 # Hydra — feasibility sprint 4: one WebRTC mesh, independent Skippy integration
 
+> **Superseded engine-selection direction:** owner stopped Skippy-specific work after the agent reported browser WASM/WASI build failures. Follow [sprint 4B](FEASIBILITY-SPRINT-4B.md) for the next executable assignment; keep this document's shared requirements and test criteria as historical/specification context.
+
 **Owner-directed assignment, 2026-12-25. Execute when launched.** Determine whether Hydra can use one WebRTC data plane for native-only, browser-only and mixed rooms, with Skippy as the candidate single inference engine, subject to mandatory browser inference qualification. Investigate both adapting Mesh LLM and integrating standalone Skippy. Reject Skippy if practical browser inference cannot be achieved; do not adopt a native-only Skippy architecture. Produce running experiments, reproducible benchmarks and a defensible decision; do not build the finished app or launch a production service. Only reopen engine selection if Skippy fails the mandatory browser gate, starting with Pooled.
 
 Repository: https://github.com/sander-van-damme/hydra.
