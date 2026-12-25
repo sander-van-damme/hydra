@@ -32,7 +32,8 @@ def init(args):
                     str(owner)], check=True, env=mesh_env(room_dir), capture_output=True, timeout=30)
     private(room_dir / "room.json", {"room": "hydra-" + secrets.token_hex(8),
             "code": f"{secrets.randbelow(100_000_000):08}",
-            "devices": {name: secrets.token_hex(32) for name in ("native", "browser-a", "browser-b")}})
+            "devices": {name: secrets.token_hex(32) for name in (
+                "native", "native-b", "native-c", "browser-a", "browser-b", "browser-c", "android", "ios")}})
     print("Room and test owner created. Copy both JSON files privately to participating lab devices.")
 
 
@@ -70,7 +71,7 @@ async def serve(args):
 
 async def client(args):
     config = json.loads((args.room / "room.json").read_text())
-    token = config["devices"]["native"]
+    token = config["devices"][args.participant]
     ssl_context = ssl.create_default_context(cafile=str(args.ca)) if args.ca else ssl.create_default_context()
     base = args.url.rstrip("/")
     async with ClientSession(connector=TCPConnector(ssl=ssl_context),
@@ -155,6 +156,7 @@ if __name__ == "__main__":
     cli.add_argument("--ca", type=Path)
     cli.add_argument("--output", type=Path)
     cli.add_argument("--device", help="Explicit consented FFmpeg input device")
+    cli.add_argument("--participant", default="native", choices=("native", "native-b", "native-c"))
     cli.add_argument("operation", choices=("status", "put", "get", "delete", "signal", "capture"))
     cli.add_argument("value", nargs="?")
     args = parser.parse_args()

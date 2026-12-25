@@ -191,10 +191,10 @@ class Lab:
             reply.raise_for_status()
             return await reply.json() if reply.status != 204 else None
 
-    async def upload(self, node, body):
+    async def upload(self, node, body, name="fixture.bin"):
         source = body.open("rb") if isinstance(body, Path) else io.BytesIO(body)
         with source as content:
-            async with self.client.put(node.base + "/api/file?name=fixture.bin", data=content,
+            async with self.client.put(node.base + "/api/file", params={"name": name}, data=content,
                                        headers={"Authorization": "Bearer " + self.token}) as reply:
                 reply.raise_for_status()
                 return await reply.json()
@@ -336,7 +336,7 @@ class Lab:
         a, b, c = self.nodes[:3]
         self.report["control_idle"] = {"directed": await self.ping(a, b), "broadcast": await self.ping(a)}
         await self.permissions()
-        await self.interrupted_upload(a)
+        await self.interrupted_upload(a, c)
         marker = "hydra-volatile-" + uuid.uuid4().hex
         self.marker = marker.encode()
         await self.post(a, "state", {"generation": 1, "note": marker})
@@ -400,19 +400,24 @@ class Lab:
         if self.options.browser:
             from browser import browsers
             self.report["browsers"] = await browsers(self)
+        if self.options.concurrent_browsers:
+            from browser import concurrent_browsers
+            self.report["concurrent_browsers"] = await concurrent_browsers(self)
         await self.recover()
 
-    async def interrupted_upload(self, node):
+    async def interrupted_upload(self, node, receiver):
         reached = asyncio.Event()
+        name = "incomplete.bin"
+        fixture = (b"hydra incomplete upload fixture" * 32768).ljust(2**20, b"-")
 
         async def stalled():
-            yield b"hydra incomplete upload fixture" * 2048
+            yield fixture[:CHUNK]
             reached.set()
             await asyncio.sleep(30)
 
-        task = asyncio.create_task(self.client.put(node.base + "/api/file?name=incomplete.bin",
+        task = asyncio.create_task(self.client.put(node.base + "/api/file", params={"name": name},
             data=stalled(), headers={"Authorization": "Bearer " + self.token,
-                                     "Content-Length": "1048576"}))
+                                     "Content-Length": str(len(fixture))}))
         try:
             await asyncio.wait_for(reached.wait(), 5)
             for _ in range(30):
@@ -428,6 +433,13 @@ class Lab:
             return not any((node.root / "files").glob("*.part"))
 
         self.report["interrupted_upload_cleaned"] = await wait(cleaned, 6)
+        digest = hashlib.sha256(fixture).hexdigest()
+        uploaded = await self.upload(node, fixture, name)
+        if uploaded["digest"] != digest:
+            raise RuntimeError("Retried upload did not match sender")
+        await wait(lambda: self.file_visible(receiver, digest))
+        self.report["interrupted_upload_retry_verified"] = await self.downloaded(receiver, digest) == len(fixture)
+        await self.post(node, "file/" + digest, None, method="DELETE")
 
     async def recover(self):
         a, b, c = self.nodes[:3]
@@ -528,6 +540,7 @@ class Lab:
                     self.report["code_without_grant_http"] == 401,
                     self.report["unlisted_origin_http"] == 403,
                     self.report["unowned_peer_excluded"],
+                    self.report["interrupted_upload_retry_verified"],
                     self.report["stale_generation_http"] == 409,
                     self.report["seed_loss_gate"] == "PASS",
                     self.report["note_survived_seed_loss"], self.report["reset_cleared_files_and_notes"],
@@ -556,10 +569,14 @@ def main():
     parser.add_argument("--browser", nargs="+", choices=("chromium", "firefox", "webkit", "edge"))
     parser.add_argument("--chromium", type=lambda p: Path(p).resolve())
     parser.add_argument("--rotate-gateway", action="store_true")
+    parser.add_argument("--concurrent-browsers", action="store_true",
+                        help="Exercise simultaneous Chromium, Firefox, and native PCM through trusted Linux HTTPS")
     parser.add_argument("--audio-fixture", type=Path)
     args = parser.parse_args()
     if args.observer and (not args.weights or args.nodes < 4):
         parser.error("--observer requires a real model and at least four nodes")
+    if args.concurrent_browsers and (not args.tls or platform.system() != "Linux"):
+        parser.error("--concurrent-browsers requires Linux and --tls")
     args.work.mkdir(mode=0o700)
     if args.weights:
         verify_public_fixture("qwen05" if args.layers == 24 else "qwen4", args.weights)

@@ -1,4 +1,5 @@
 """Run real Playwright UIs through the same Mesh plugin room."""
+import asyncio
 from contextlib import AsyncExitStack
 import hashlib
 import os
@@ -32,6 +33,14 @@ async def download(page, digest):
     return await page.evaluate("window.labDownload.size")
 
 
+def firefox_test_profile(lab, profile, nickname):
+    profile.mkdir()
+    ca = lab.work / "tls" / "ca.pem"
+    for opts in (["-N", "--empty-password"], ["-A", "-n", nickname, "-t", "C,,", "-i", str(ca)]):
+        subprocess.run(["certutil", "-d", "sql:" + str(profile), *opts],
+                       capture_output=True, check=True, timeout=10)
+
+
 async def test(lab, engine, result):
     a, b, c = lab.nodes[:3]
     database = None
@@ -60,10 +69,7 @@ async def test(lab, engine, result):
                 sessions = []
                 for i in range(2):
                     profile = lab.work / f"ff-{i}"
-                    profile.mkdir()
-                    for opts in (["-N", "--empty-password"], ["-A", "-n", nickname, "-t", "C,,", "-i", str(ca)]):
-                        subprocess.run(["certutil", "-d", "sql:" + str(profile), *opts],
-                                       capture_output=True, check=True, timeout=10)
+                    firefox_test_profile(lab, profile, nickname)
                     session = await pw.firefox.launch_persistent_context(profile, firefox_user_prefs={
                         "media.navigator.streams.fake": True
                     })
@@ -172,3 +178,34 @@ async def browsers(lab):
                        detail=detail[0][:150] if detail else "deadline")
         reports.append(row)
     return reports
+
+
+async def concurrent_browsers(lab):
+    a, b, receiver = lab.nodes[:3]
+    nickname = "Hydra concurrent fixture " + secrets.token_hex(5)
+    database = "sql:" + str(Path.home() / ".pki/nssdb")
+    ca = lab.work / "tls" / "ca.pem"
+    profile = lab.work / "ff-concurrent"
+    firefox_test_profile(lab, profile, nickname)
+    subprocess.run(["certutil", "-A", "-d", database, "-n", nickname, "-t", "C,,", "-i", str(ca)],
+                   capture_output=True, check=True, timeout=10)
+    try:
+        async with async_playwright() as pw, AsyncExitStack() as stack:
+            chromium = await pw.chromium.launch(executable_path=lab.options.chromium, chromium_sandbox=True)
+            stack.push_async_callback(chromium.close)
+            firefox = await pw.firefox.launch_persistent_context(profile)
+            stack.push_async_callback(firefox.close)
+            first, second = await asyncio.gather(chromium.new_page(), firefox.new_page())
+            await asyncio.gather(join(first, a, lab, "browser-a"), join(second, b, lab, "browser-b"))
+            await asyncio.gather(select_receiver(first, receiver), select_receiver(second, receiver))
+            before = len((await receiver.status())["audio"])
+            await asyncio.gather(first.locator("#signal").click(), second.locator("#signal").click(),
+                                 lab.audio(b, receiver, 2))
+            rows = (await receiver.status())["audio"][before:]
+            await asyncio.gather(first.locator("#stop").click(), second.locator("#stop").click())
+            if len(rows) != 3 or any(row["nonzero"] < 10 for row in rows):
+                raise RuntimeError("Both browsers and the native node must deliver nonzero PCM")
+            return {"status": "PASS", "sources": ["chromium", "firefox", "native"], "receiver": rows}
+    finally:
+        subprocess.run(["certutil", "-D", "-d", database, "-n", nickname],
+                       capture_output=True, check=True, timeout=10)
