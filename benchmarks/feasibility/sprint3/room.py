@@ -18,10 +18,13 @@ class Files:
         self.root = root
         root.mkdir(exist_ok=True)
         self.items = {}
+        self.deleted = set()
 
     def add(self, digest, size, name, peer):
         if not HASH.fullmatch(digest) or not 0 <= size <= FILE_LIMIT or not 0 < len(name) <= 100:
             raise ValueError("Unsupported file metadata")
+        if digest in self.deleted or len(self.items) >= 16 and digest not in self.items:
+            raise ValueError("Deleted file or lab catalogue is full")
         self.items[digest] = {"digest": digest, "size": size, "name": name, "peer": peer}
 
     def path(self, digest):
@@ -30,12 +33,18 @@ class Files:
         return self.root / digest
 
     def delete(self, digest):
+        if not HASH.fullmatch(digest) or len(self.deleted) >= 4096:
+            raise ValueError("Invalid deletion or lab tombstone limit")
+        self.deleted.add(digest)
         self.items.pop(digest, None)
         self.path(digest).unlink(missing_ok=True)
 
     def reset(self):
-        for digest in tuple(self.items):
-            self.delete(digest)
+        self.items.clear()
+        self.deleted.clear()
+        for path in self.root.iterdir():
+            if HASH.fullmatch(path.name):
+                path.unlink(missing_ok=True)
 
 
 class Audio:
@@ -93,6 +102,7 @@ class Room:
         self.name = name
         self.generation = 1
         self.notes = {}
+        self.active_input = {}
         self.files = Files(root)
         self.audio = Audio()
         self.seen = deque(maxlen=4096)
@@ -101,5 +111,6 @@ class Room:
         self.generation += 1
         self.files.reset()
         self.notes.clear()
+        self.active_input.clear()
         self.audio.sources.clear()
         self.seen.clear()

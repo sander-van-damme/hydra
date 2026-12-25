@@ -80,6 +80,8 @@ async def live(client, node, model, fixture):
 async def speech_experiment(lab):
     a, b = lab.nodes[:2]
     result = {}
+    if lab.options.skippy_speech:
+        result["standalone_skippy_realtime"] = await standalone_skippy(lab)
     for label, node in (("local", a), ("remote_peer", b)):
         try:
             async def find():
@@ -96,6 +98,32 @@ async def speech_experiment(lab):
         result["standalone"] = await asyncio.to_thread(direct_whisper, lab)
         result["standalone"]["seconds"] = time.monotonic() - start
     return result
+
+
+async def standalone_skippy(lab):
+    log = lab.work / "skippy-speech.log"
+    with log.open("wb") as file:
+        process = await asyncio.create_subprocess_exec(
+            str(lab.options.skippy_speech), "serve", "--model-path", str(lab.options.speech),
+            "--model-id", "hydra-whisper", "--runtime-selection", "cpu", "--speech-device", "cpu",
+            "--bind-addr", "127.0.0.1:19639", "--kv-cache-disk", "off",
+            stdout=file, stderr=file)
+    try:
+        from types import SimpleNamespace
+        node = SimpleNamespace(openai="http://127.0.0.1:19639")
+        await wait(lambda: json_at(lab.client, node.openai + "/v1/models"), 15)
+        row = await live(lab.client, node, "hydra-whisper", lab.options.audio_fixture)
+        return {**row, "status": "PASS" if row["output_words"] else "FAIL"}
+    except (ClientError, OSError, RuntimeError, TimeoutError, ValueError) as exc:
+        return {"status": "FAIL", "error": type(exc).__name__}
+    finally:
+        if process.returncode is None:
+            process.terminate()
+            try:
+                await asyncio.wait_for(process.wait(), 4)
+            except TimeoutError:
+                process.kill()
+                await process.wait()
 
 
 def direct_whisper(lab):

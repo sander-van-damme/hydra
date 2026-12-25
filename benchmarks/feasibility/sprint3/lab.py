@@ -55,10 +55,10 @@ def mesh_env(root):
 
 
 class Node:
-    def __init__(self, lab, index):
+    def __init__(self, lab, index, reuse=False):
         self.lab, self.index = lab, index
         self.root = lab.work / str(index)
-        self.root.mkdir(mode=0o700)
+        self.root.mkdir(mode=0o700, exist_ok=reuse)
         self.front = 19610 + index
         self.console = f"http://127.0.0.1:{19620 + index}"
         self.openai = f"http://127.0.0.1:{19630 + index}"
@@ -266,10 +266,10 @@ class Lab:
             "rejected by owner policy: Unsigned" in (node.root / "host-1.log").read_text(errors="replace")
             for node in self.nodes)
 
-    async def placement(self):
+    async def placement(self, seconds=40):
         id_to_index = {(await node.status())["local"]: node.index for node in self.nodes}
         best = None
-        deadline = time.monotonic() + 40
+        deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
             for node in self.nodes:
                 try:
@@ -310,11 +310,14 @@ class Lab:
         a, b, c = self.nodes[:3]
         self.report["control_idle"] = {"directed": await self.ping(a, b), "broadcast": await self.ping(a)}
         await self.permissions()
+        await self.interrupted_upload(a)
         marker = "hydra-volatile-" + uuid.uuid4().hex
         self.marker = marker.encode()
         await self.post(a, "state", {"generation": 1, "note": marker})
+        await self.post(a, "state", {"generation": 1, "input": marker})
         async def note_replicated():
-            return (await c.status())["notes"] == 1
+            state = await c.status()
+            return state["notes"] == state["input_segments"] == 1
         await wait(note_replicated)
         self.report["files"] = []
         for size in self.options.mib:
@@ -350,6 +353,11 @@ class Lab:
         self.report["audio_receiver"] = {"b": (await b.status())["audio"], "c": (await c.status())["audio"]}
         if picked:
             self.report["inference_mixed"] = completed[5]
+            row = self.report["inference_mixed"]
+            self.report["inference_gate"] = ("PASS" if row["stage_owners"] >= self.options.require_stages
+                and row["complete_layer_partition"] and row["expected_answer"] else "PARTIAL")
+        elif self.options.weights:
+            self.report["inference_gate"] = "FAIL"
         if self.options.speech:
             from speech import speech_experiment
             self.report["speech"] = await speech_experiment(self)
@@ -357,6 +365,33 @@ class Lab:
             from browser import browsers
             self.report["browsers"] = await browsers(self)
         await self.recover()
+
+    async def interrupted_upload(self, node):
+        reached = asyncio.Event()
+
+        async def stalled():
+            yield b"hydra incomplete upload fixture" * 2048
+            reached.set()
+            await asyncio.sleep(30)
+
+        task = asyncio.create_task(self.client.put(node.base + "/api/file?name=incomplete.bin",
+            data=stalled(), headers={"Authorization": "Bearer " + self.token,
+                                     "Content-Length": "1048576"}))
+        try:
+            await asyncio.wait_for(reached.wait(), 5)
+            for _ in range(30):
+                if list((node.root / "files").glob("*.part")):
+                    break
+                await asyncio.sleep(.02)
+            self.report["interrupted_upload_started_on_receiver"] = bool(list((node.root / "files").glob("*.part")))
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+        async def cleaned():
+            return not any((node.root / "files").glob("*.part"))
+
+        self.report["interrupted_upload_cleaned"] = await wait(cleaned, 6)
 
     async def recover(self):
         a, b, c = self.nodes[:3]
@@ -367,6 +402,7 @@ class Lab:
         self.report["seed_loss_seconds"] = time.monotonic() - start
         after = await b.status()
         self.report["note_survived_seed_loss"] = after["notes"] >= 1
+        self.report["input_survived_seed_loss"] = after["input_segments"] == 1
         if after["files"]:
             self.report["files_survived_seed_loss"] = sum(
                 (b.root / "files" / row["digest"]).is_file() for row in after["files"])
@@ -377,14 +413,22 @@ class Lab:
         self.report["seed_rejoin_seconds"] = time.monotonic() - start
         self.report["same_room_after_seed_restart"] = (await a.status())["room"] == prior["room"]
         self.report["same_mesh_identity_after_restart"] = (await a.status())["local"] == prior["local"]
+        await self.post(a, "state", {"generation": 1, "sync": True})
+        async def restored():
+            return (await a.status())["input_segments"] == 1
+        self.report["input_restored_to_restarted_peer"] = await wait(restored, 8)
         if self.options.weights:
             started = time.monotonic()
-            try:
-                rebuilt = await self.placement()
-                self.report["inference_replan_ready_seconds"] = time.monotonic() - started
-                self.report["inference_after_seed_rejoin"] = await self.generation(*rebuilt)
-            except (OSError, RuntimeError, TimeoutError) as exc:
-                self.report["inference_recovery_error"] = type(exc).__name__
+            for _ in range(3):
+                try:
+                    rebuilt = await self.placement(seconds=10)
+                    self.report["inference_replan_ready_seconds"] = time.monotonic() - started
+                    self.report["inference_after_seed_rejoin"] = await self.generation(*rebuilt)
+                    self.report["inference_resume_seconds"] = time.monotonic() - started
+                    break
+                except (OSError, RuntimeError, TimeoutError) as exc:
+                    self.report.setdefault("inference_recovery_attempt_errors", []).append(type(exc).__name__)
+                    await asyncio.sleep(2)
         await self.post(b, "state", {"generation": 1, "reset": True})
         async def reset():
             return (await c.status())["generation"] == 2 and (await a.status())["generation"] == 2
@@ -393,7 +437,7 @@ class Lab:
                                     headers={"Authorization": "Bearer " + self.token}) as reply:
             self.report["stale_generation_http"] = reply.status
         self.report["reset_cleared_files_and_notes"] = all(
-            not state["files"] and not state["notes"]
+            not state["files"] and not state["notes"] and not state["input_segments"]
             for state in await asyncio.gather(*(node.status() for node in self.nodes)))
 
     async def run(self):
@@ -433,6 +477,7 @@ def main():
     parser.add_argument("--weights", type=lambda p: Path(p).resolve())
     parser.add_argument("--speech", type=lambda p: Path(p).resolve())
     parser.add_argument("--whisper-cli", type=Path)
+    parser.add_argument("--skippy-speech", type=Path)
     parser.add_argument("--topology", type=lambda p: Path(p).resolve())
     parser.add_argument("--lock-manifest")
     parser.add_argument("--require-stages", type=int, default=3)
@@ -444,6 +489,7 @@ def main():
     parser.add_argument("--tls", action="store_true")
     parser.add_argument("--browser", nargs="+", choices=("chromium", "firefox", "webkit", "edge"))
     parser.add_argument("--chromium", type=lambda p: Path(p).resolve())
+    parser.add_argument("--rotate-gateway", action="store_true")
     parser.add_argument("--audio-fixture", type=Path)
     args = parser.parse_args()
     args.work.mkdir(mode=0o700)

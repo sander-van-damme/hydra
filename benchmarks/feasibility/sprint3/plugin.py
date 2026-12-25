@@ -47,6 +47,7 @@ class Plugin:
         self.rejected = 0
         self.connection = None
         self.lock = asyncio.Lock()
+        self.transfers = asyncio.Semaphore(4)
 
     def background(self, coroutine):
         task = asyncio.create_task(coroutine)
@@ -107,8 +108,12 @@ class Plugin:
                 if len(self.grants) < 64 and self.room.files.path(row["digest"]).is_file():
                     self.grants[row["id"]] = (time.monotonic() + 15, row["digest"], self.room.generation)
                     await self.control("granted", source, reply=row["id"])
-            elif kind == "note" and isinstance(row["text"], str) and len(row["text"]) <= 4096:
-                self.room.notes[row["id"]] = row["text"]
+            elif kind in {"note", "input"}:
+                collection = self.room.notes if kind == "note" else self.room.active_input
+                original = row.get("original", row["id"])
+                if (isinstance(row["text"], str) and len(row["text"]) <= 4096
+                        and len(collection) < 128 and SOURCE.fullmatch(original)):
+                    collection.setdefault(original, row["text"])
             elif kind == "delete":
                 self.room.files.delete(row["digest"])
             elif kind == "reset":
@@ -126,6 +131,9 @@ class Plugin:
         for row in list(self.room.files.items.values()):
             if self.room.files.path(row["digest"]).is_file():
                 await self.announce(row, target)
+        for kind, collection in (("note", self.room.notes), ("input", self.room.active_input)):
+            for original, text in list(collection.items()):
+                await self.control(kind, target, original=original, text=text)
 
     def resolve(self, key, value):
         future = self.waiting.get(key)
@@ -241,6 +249,11 @@ class Plugin:
                 token = request.headers.get("Authorization", "").removeprefix("Bearer ")
                 if request.path != "/api/audio":
                     request["participant"] = self.participant(token)
+            if request.path.startswith("/api/file"):
+                if self.transfers.locked():
+                    raise web.HTTPServiceUnavailable()
+                async with self.transfers:
+                    return await handler(request)
         return await handler(request)
 
     async def join(self, request):
@@ -259,6 +272,7 @@ class Plugin:
                                   "local": self.local, "peers": sorted(self.peers),
                                   "events": self.events, "files": list(self.room.files.items.values()),
                                   "audio": self.room.audio.report(), "notes": len(self.room.notes),
+                                  "input_segments": len(self.room.active_input),
                                   "rejected": self.rejected})
 
     async def ping(self, request):
@@ -302,11 +316,13 @@ class Plugin:
         elif row.get("sync") is True:
             await self.control("snapshot-request")
         else:
-            text = row.get("note")
-            if not isinstance(text, str) or not 1 <= len(text) <= 4096 or len(self.room.notes) >= 128:
+            kind = "input" if "input" in row else "note"
+            collection = self.room.active_input if kind == "input" else self.room.notes
+            text = row.get(kind)
+            if not isinstance(text, str) or not 1 <= len(text) <= 4096 or len(collection) >= 128:
                 raise web.HTTPBadRequest()
-            event_id = await self.control("note", text=text)
-            self.room.notes[event_id] = text
+            event_id = await self.control(kind, text=text)
+            collection[event_id] = text
         return web.json_response({"generation": self.room.generation})
 
     async def announce(self, row, target=""):
@@ -332,6 +348,8 @@ class Plugin:
             if actual != length or generation != self.room.generation:
                 raise web.HTTPConflict()
             key = digest.hexdigest()
+            if key in self.room.files.deleted:
+                raise web.HTTPConflict()
             temporary.replace(self.room.files.path(key))
             self.room.files.add(key, actual, name, self.local)
             await self.announce(self.room.files.items[key])

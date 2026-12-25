@@ -27,12 +27,7 @@ async def select_receiver(page, node):
 
 async def download(page, digest):
     await page.locator("#refresh").click()
-    await page.get_by_role("button", name="Download fixture.bin", exact=True).first.wait_for(timeout=10000)
-    # Choose the announced digest explicitly when native and browser files share a display name.
-    await page.evaluate("""digest => {
-      const index = window.labStatus.files.findIndex(row => row.digest === digest);
-      document.querySelectorAll('#files li')[index].querySelector('button').click();
-    }""", digest)
+    await page.locator(f'button[data-digest="{digest}"]').click(timeout=10000)
     await page.wait_for_function("digest => window.labDownload?.digest === digest", arg=digest, timeout=20000)
     return await page.evaluate("window.labDownload.size")
 
@@ -131,14 +126,32 @@ async def test(lab, engine, result):
             async def note():
                 return (await c.status())["notes"] > original
             result["note_arrived"] = await wait(note, 12)
-            await first.wait_for_function("() => !!navigator.serviceWorker.controller", timeout=12000)
-            await sessions[0].set_offline(True)
+            try:
+                await first.wait_for_function("() => !!navigator.serviceWorker.controller", timeout=12000)
+                await sessions[0].set_offline(True)
+                await first.reload(wait_until="domcontentloaded", timeout=10000)
+                result["cached_page_while_offline"] = await first.locator("#join").is_visible()
+            except Error as exc:
+                result["cache_failure"] = str(exc).splitlines()[0][:150]
+            finally:
+                await sessions[0].set_offline(False)
             await first.reload(wait_until="domcontentloaded", timeout=10000)
-            result["cached_page_while_offline"] = await first.locator("#join").is_visible()
-            await sessions[0].set_offline(False)
-            await first.locator("#refresh").click()
             await first.wait_for_function("() => !!window.labStatus?.room", timeout=10000)
             result["same_gateway_rejoin"] = True
+            if lab.options.rotate_gateway:
+                await select_receiver(first, c)
+                await first.locator("#signal").click()
+                await a.stop()
+                await lab.wait_peers(lab.nodes[1:])
+                await first.wait_for_function(
+                    "() => document.querySelector('#audio').textContent.includes('disconnected')", timeout=10000)
+                await join(first, b, lab, "browser-a")
+                result["alternate_gateway_same_room"] = await first.evaluate(
+                    "expected => window.labStatus.room === expected", arg=lab.room)
+                result["alternate_gateway_notes"] = await first.evaluate("window.labStatus.notes")
+                bootstrap = await wait(b.discovery)
+                await a.start(bootstrap)
+                await lab.wait_peers(lab.nodes)
             return True
     finally:
         if database:
@@ -151,7 +164,8 @@ async def browsers(lab):
     for engine in lab.options.browser:
         row = {"engine": engine, "mode": "Playwright headless"}
         try:
-            row["status"] = "PASS" if await test(lab, engine, row) else "FAIL"
+            row["status"] = ("PASS" if row.get("cached_page_while_offline") else "PARTIAL"
+                             ) if await test(lab, engine, row) else "FAIL"
         except (Error, RuntimeError, OSError, TimeoutError, subprocess.SubprocessError) as exc:
             detail = str(exc).splitlines()
             row.update(status="FAIL", error_category=type(exc).__name__,

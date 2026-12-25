@@ -21,6 +21,7 @@ async function refresh() {
     const row = document.createElement("li");
     const save = document.createElement("button");
     save.textContent = "Download " + file.name;
+    save.dataset.digest = file.digest;
     save.onclick = handle(async () => {
       const value = await request("/api/file/" + file.digest);
       const data = await value.blob();

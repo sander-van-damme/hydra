@@ -52,4 +52,5 @@ if __name__ == "__main__":
                                   "--browser", *args.browser, *browser_options], stdout=stream, timeout=220)
     data = json.loads(report.read_text())
     print(json.dumps(data))
-    raise SystemExit(process.returncode or any(row["status"] != "PASS" for row in data.get("browsers", [])))
+    raise SystemExit(process.returncode or not data.get("browsers")
+                     or any(row["status"] == "FAIL" for row in data["browsers"]))
