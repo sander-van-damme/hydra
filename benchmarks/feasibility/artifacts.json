@@ -15,7 +15,8 @@
     "paderwasn": "cd7054fcf72da637e4a5e11f035e8979691faf70",
     "pooled_cli": "2.0.1",
     "dawn_node_webgpu": "0.6.1",
-    "crd3": "7fd4515eea411f0f9c5d0a03a8b6b8b2da464e81"
+    "crd3": "7fd4515eea411f0f9c5d0a03a8b6b8b2da464e81",
+    "prima_cpp": "288df6a2cc2120387e12d6f40798f30cc525c9ea"
   },
   "artifacts": {
     "skippy-linux": {
@@ -35,6 +36,12 @@
       "path": "models/qwen-05.gguf",
       "bytes": 491400032,
       "sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db"
+    },
+    "qwen15": {
+      "url": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf?download=true",
+      "path": "models/qwen-15.gguf",
+      "bytes": 1117320736,
+      "sha256": "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e"
     },
     "qwen4": {
       "url": "https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF/resolve/8d43d974efc48399cb58957ad49c8b26bf5a109c/Qwen3.5-4B-Q4_K_M.gguf?download=true",
@@ -171,6 +178,36 @@
       "path": "models/q35-tokenizer.json",
       "bytes": 12807982,
       "sha256": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42"
+    },
+    "skippy-windows-x86_64-cpu": {
+      "url": "https://github.com/Mesh-LLM/skippy/releases/download/v0.80.18/skippy-v0.80.18-windows-x86_64-cpu.tar.gz",
+      "path": "runtimes/windows-x86_64-cpu/skippy-v0.80.18-windows-x86_64-cpu.tar.gz",
+      "bytes": 34133055,
+      "sha256": "08b93e3447721415dee4abe2310f24dbde80e434718a24273fff559ce13a6ea0"
+    },
+    "skippy-windows-x86_64-vulkan": {
+      "url": "https://github.com/Mesh-LLM/skippy/releases/download/v0.80.18/skippy-v0.80.18-windows-x86_64-vulkan.tar.gz",
+      "path": "runtimes/windows-x86_64-vulkan/skippy-v0.80.18-windows-x86_64-vulkan.tar.gz",
+      "bytes": 47462979,
+      "sha256": "cdf8279447e6da301d5314a7893861b1e394c5000fc209e1d96f434e295979d4"
+    },
+    "skippy-darwin-aarch64-cpu": {
+      "url": "https://github.com/Mesh-LLM/skippy/releases/download/v0.80.18/skippy-v0.80.18-darwin-aarch64-cpu.tar.gz",
+      "path": "runtimes/darwin-aarch64-cpu/skippy-v0.80.18-darwin-aarch64-cpu.tar.gz",
+      "bytes": 53586692,
+      "sha256": "61ca123f061f0865fad59ba39d83ab958e9e47fc12f43ec5aac9eefa468d1a8f"
+    },
+    "skippy-darwin-aarch64-metal": {
+      "url": "https://github.com/Mesh-LLM/skippy/releases/download/v0.80.18/skippy-v0.80.18-darwin-aarch64-metal.tar.gz",
+      "path": "runtimes/darwin-aarch64-metal/skippy-v0.80.18-darwin-aarch64-metal.tar.gz",
+      "bytes": 57418421,
+      "sha256": "ee8f2ec47e583209a34caee4f3316a4791c26d13526413d6561086ca7154f2ef"
+    },
+    "skippy-linux-x86_64-vulkan": {
+      "url": "https://github.com/Mesh-LLM/skippy/releases/download/v0.80.18/skippy-v0.80.18-linux-x86_64-vulkan.tar.gz",
+      "path": "runtimes/linux-x86_64-vulkan/skippy-v0.80.18-linux-x86_64-vulkan.tar.gz",
+      "bytes": 104416392,
+      "sha256": "43de611665017ca4cd32430b96bc07a0398b097406dbaa9b9ac68237c191c8eb"
     }
   }
 }

@@ -166,3 +166,112 @@ Replace the example address with the selected laptop's test-LAN address. Copy th
 4. Repeat the load test on actual laptops with model transfer and one worker removed. Record cold and warm rejoin, per-device budgets and the eventual thermal plateau before accepting any default profile.
 
 Keep the manual listener on the dedicated private test network. Automated tests bind only to loopback.
+
+## Sprint 2 native reproduction
+
+See the [sprint 2 report](../../docs/FEASIBILITY-SPRINT-2-RESULTS.md) for gates and the [separate Cloud JSON](results/sprint-2-cloud.json) for individual runs. The following commands run from the checkout root after the public artifact setup above. Replace work directory names for repeats. Each work directory must be new.
+
+```sh
+B="$PWD/benchmarks/feasibility"
+LAB="$B/.local"
+P="$LAB/venv/bin/python"
+SKIPPY="$LAB/runtimes/skippy/skippy"
+MESH="$LAB/runtimes/mesh-llm/mesh-bundle/mesh-llm"
+Q05="$LAB/models/qwen-05.gguf"
+
+# Requires Git, Make, GCC/G++, ZeroMQ 4 runtime. Installs nothing system-wide.
+"$B/build_prima.sh" manual
+PRIMA="$LAB/bin/manual"
+for n in 1 2 3 4 5; do
+  "$B/isolated.sh" loopback "$P" "$B/sprint2.py" --binary "$SKIPPY" --weights "$Q05" \
+    --nodes "$n" --address-space-mib 3072 --work "$LAB/skippy-matched-$n"
+  "$B/isolated.sh" loopback "$P" "$B/sprint2.py" --engine prima --binary "$PRIMA/llama-server" \
+    --worker-binary "$PRIMA/llama-cli" --weights "$Q05" --nodes "$n" \
+    --address-space-mib 3072 --work "$LAB/prima-matched-$n"
+done
+```
+
+The planner's layer bounds, stage IDs and listening endpoints populate `topology.json`. Share it with **all** stages. The terminal must be able to reach stage 0's binary endpoint. Stage 0's OpenAI API remains on loopback. The original reproducer is still available with `inference.py --peers 3 --legacy-no-topology`. The current reproducer below records native telemetry and runs actual multi-token outputs. Add `--legacy-no-topology` for the expected failure or `--prefill-fault --debug` alongside `--recovery` to test the prefill fault.
+
+```sh
+SKIPPY_STAGE_REPLY_TIMEOUT_SECS=6 SKIPPY_TELEMETRY_STDERR=1 \
+  "$B/isolated.sh" loopback "$P" "$B/sprint2.py" --binary "$SKIPPY" --weights "$Q05" \
+  --nodes 3 --debug --recovery --work "$LAB/skippy-three-rebuild"
+"$B/isolated.sh" loopback "$P" "$B/sprint2.py" --binary "$SKIPPY" --weights "$Q05" \
+  --nodes 3 --delay-ms 2 --jitter-ms 1 --work "$LAB/skippy-three-delay"
+"$B/isolated.sh" veth "$P" "$B/mesh.py" --mesh "$MESH" --weights "$Q05" --split-nodes 3 \
+  --work "$LAB/mesh-managed"
+```
+
+For a larger common checkpoint, fetch `qwen15` and substitute `--fixture qwen15 --weights "$LAB/models/qwen-15.gguf"`. For the hybrid gate fetch `qwen4`, use `--fixture qwen4` and pass the pinned 4B GGUF. The builder's optional scheduler mode needs CMake/Ninja on PATH and compiles pinned HiGHS and fio. Run profiling with a fresh ignored working directory, since upstream fio performs temporary storage benchmarks there. It can write a 1 GiB fixture per rank during profiling. Benchmark one topology at a time.
+
+```sh
+export PATH="$LAB/venv/bin:$PATH"
+"$B/build_prima.sh" scheduler
+mkdir -p "$LAB/prima-profile"
+(
+  cd "$LAB/prima-profile"
+  export PATH="$LAB/bin/scheduler:$PATH"
+  "$B/isolated.sh" loopback "$P" "$B/sprint2.py" --engine prima \
+    --binary "$LAB/bin/scheduler/llama-server" --worker-binary "$LAB/bin/scheduler/llama-cli" \
+    --weights "$Q05" --nodes 3 --auto-schedule --trials 1 --startup-timeout 140 \
+    --address-space-mib 3072 --work "$LAB/prima-auto-split"
+)
+```
+
+Use `--layer-window 4 8 12` on a manual three-rank run for unequal stage sizes. On Linux, `--rank-threads 2 1 1 --rank-address-space-mib 3072 3072 2048` exercises differing process constraints. Those address limits apply to the programs. The upstream profiler can still see the namespace/host capacity. For a common injected latency sweep use `tc qdisc replace dev lo root netem delay 2ms 1ms` and 8 ms/1 ms inside disposable loopback namespaces only. The Cloud kernel used here lacks `netem`.
+
+The context and CRD3 tools also accept `--prima "$PRIMA/llama-server"`. The two 8K trials used `--profile qwen25 --context 8192 --fill 7550 --timeout 90`. For higher configured and filled levels use the 4B hybrid or the chosen package where supported and use e.g. `--context 32768 --fill 30000`, `--context 65536 --fill 60000` and `--context 131072 --fill 120000`. Use the matching tokenizer and architecture profile, and set a realistic per-request deadline. For physical split use an already admitted local stage-zero API via `context.py --endpoint http://127.0.0.1:9337 --once`, with the exact source checkpoint and tokenizer. Check `verified_fill` and early/middle/late recall in the report. Allocate only profiles with measured headroom on each worker. The 35B physical test requires the exact pinned source and correctly admitted layer package, adequate space and f16 state measured on all peers. The held-out pilot used `--crd3 "$LAB/crd3/C2E031.json" --limit 24 --turn-s 5 --interval-s 60 --reserve 48 --request-timeout 35` with Qwen2.5 0.5B.
+
+## Sprint 2 owner diagnostics
+
+The owner entry point requires Python 3.12 or newer. It is the same diagnostic under both wrappers. `--prepare` authorizes downloads of approximately 500 MB of pinned public weights and runtimes. After preparation, repeat without that flag. Use the existing OS permissions and an isolated, trusted test LAN when opening stage ports. The public prompts are built into the tool.
+
+| Computer | Command from the repository root |
+| --- | --- |
+| Windows x64 PowerShell | `./benchmarks/feasibility/diagnose.ps1 --prepare --work benchmarks/feasibility/.local/windows-cpu > windows-cpu.json` |
+| macOS arm64 | `./benchmarks/feasibility/diagnose.sh --prepare --work benchmarks/feasibility/.local/macos-cpu > macos-cpu.json` |
+| Linux x64 | `./benchmarks/feasibility/diagnose.sh --prepare --work benchmarks/feasibility/.local/linux-cpu > linux-cpu.json` |
+
+Add `--gpu vulkan` on Windows/Linux or `--gpu metal` on macOS and pick a fresh work directory. The opt-in GPU probe enumerates the selected backend's devices and tries real one-layer inference, then four layers if the first passes. The report keeps the CPU result on GPU failure. It checks logged offload alongside valid output. These small probes give a lower bound. Increase workloads only on machines with observed spare RAM/VRAM. Use `--binary` or `--gpu-binary` with an independently verified bundle when the pinned wrapper matrix lacks your platform. On Windows keep the native DLLs next to the executable's bundle layout. The launcher was exercised under Linux. PowerShell, macOS and actual GPU runs require owner hardware.
+
+For a three-computer LAN run, prepare each peer first. The following examples use private IP placeholders and the shell wrapper. Use the PowerShell wrapper with the same arguments on Windows.
+
+1. On the coordinator run `diagnose.sh --work benchmarks/feasibility/.local/lan-plan --plan 192.168.10.11:19400 192.168.10.12:19401 192.168.10.13:19402`. For two peers omit the last endpoint. Use your actual interface addresses. Allow the corresponding ports only on the trusted test LAN, including the terminal-to-coordinator return port.
+2. Copy the assigned `stage-1.json` or `stage-2.json` and the adjacent `topology.json` from `lan-plan/plan` to each peer privately. Start the final peer first via `diagnose.sh --worker PATH/TO/stage-2.json --work benchmarks/feasibility/.local/lan-worker > worker.json`. Start stage 1 the same way using its own stage file. Each worker verifies the local pinned fixture, rebinds only its local model paths and listens for up to 180 seconds by default.
+3. With workers ready, run `diagnose.sh --coordinate benchmarks/feasibility/.local/lan-plan/plan --work benchmarks/feasibility/.local/lan-coordinator > coordinator.json`. Repeat with Windows in a different role and new work directories. Same-machine tests use `127.0.0.1` with unique per-stage ports. The worker's readiness result covers listener availability. Use the coordinator's output and each worker's local stage log to verify actual inference.
+4. Review the JSON before sharing it. Keep raw logs, LAN plans and start-up diagnostics local. Release binaries, model files and private inputs belong outside Git.
+
+### Browser owner diagnostic
+
+Stage `rtc.html` (serve as `index.html`), `rtc.js`, `pcm.js` and `sw.js` at the root of a **dedicated, trusted HTTPS test origin**. Use an existing test/static host with authorization and a valid certificate. Visit the origin once to cache the files. From the native machine, with the kit's `aiortc`, `aiohttp` and `playwright` installed, run `python3 benchmarks/feasibility/rtc_copy.py --manual`.
+
+Enter the local receiver code in the browser. Enable the microphone only for a consented test phrase. Create the offer and paste it into the receiver terminal. Paste the receiver's answer into the browser and connect. The receiver prints frame counts, timestamps and gap counts without saving audio. A run lasts 15 seconds from answer creation. Keep the two JSON signaling strings and code local. Repeat with the WAN disconnected after caching the page, then on a reload, after Wi-Fi loss, and on a phone after locking/unlocking. Record browser/OS version, permission dialogs, reachability, track mute/end, recovery and whether the receiver saw nonzero audio. This copied signaling path requires user action. A test receiver and no-relay SDP exchange do not supply automatic room discovery.
+
+For automated repro in Cloud Linux, `veth-user` keeps the browser non-root and removes ambient capabilities before running it. Use Chromium's own sandbox and a temporary test CA, or Playwright Firefox's isolated NSS profile.
+
+```sh
+"$B/isolated.sh" veth-user "$P" "$B/rtc_copy.py" --wav "$LAB/audio/jfk.wav" \
+  --task-nss --work "$LAB/rtc-https-copy"
+"$B/isolated.sh" veth-user "$P" "$B/rtc_copy.py" --firefox --data-only \
+  --wav "$LAB/audio/jfk.wav" --work "$LAB/rtc-firefox-data"
+"$B/isolated.sh" veth-user "$P" "$B/wss.py" --chromium-sandbox --task-nss \
+  --wav "$LAB/audio/jfk.wav" --work "$LAB/wss-repeat"
+```
+
+Use `--task-nss` only with an existing disposable Chromium test environment. It adds the short-lived CA during the test and removes it afterward. The manual HTTPS origin uses the phone's normal trust store. The WSS test is an independent same-origin reference.
+
+Add `--cross-origin` to the WSS command for the two-origin variant. It serves static assets on a separate HTTPS origin, denies a wrong Origin on the native WSS upgrade, verifies the room credential, and stops the static server before the second PCM trial. Both endpoints still need browser-trusted TLS.
+
+### Concurrent native ASR pilot
+
+Build the pinned Whisper CLI using the existing native build instructions. Fetch `whisper-tiny` and `jfk` and prepare held-out episode C2E031 as above. The pilot runs three baseline clips, then repeats the 11 s public clip while the actual 24-turn replay runs.
+
+```sh
+"$B/isolated.sh" loopback "$P" "$B/concurrent_asr.py" --engine skippy --binary "$SKIPPY" \
+  --weights "$Q05" --whisper "$WHISPER" --asr-weights "$LAB/models/ggml-tiny.bin" \
+  --wav "$LAB/audio/jfk.wav" --crd3 "$LAB/crd3/C2E031.json" \
+  --tokenizer "$LAB/models/q05-tokenizer.json" --work "$LAB/skippy-asr"
+```
+
+For Prima use `--engine prima --binary "$PRIMA/llama-server"`. The report includes bounded overlap, per-clip real-time factors and the existing replay metrics. Reproduce full-session and large-v3 performance on the physical candidate hardware before setting room resource budgets.

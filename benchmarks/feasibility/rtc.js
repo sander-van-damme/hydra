@@ -8,11 +8,11 @@ const timeout = (promise, label, ms = 15000) => {
 
 async function cacheFrontend() {
   await navigator.serviceWorker.register("/sw.js");
-  await navigator.serviceWorker.ready;
+  await timeout(navigator.serviceWorker.ready, "service worker activation");
   return !!(await caches.match("/rtc.js"));
 }
 
-async function probeRoom(room, token, withMic, sequenceStart, delayMs) {
+async function probeRoom(room, token, withMic, sequenceStart, delayMs, exchange, signal) {
   const pc = new RTCPeerConnection({iceServers: []});
   const data = pc.createDataChannel("hydra-v1", {ordered: true});
   const acks = new Map();
@@ -23,11 +23,23 @@ async function probeRoom(room, token, withMic, sequenceStart, delayMs) {
     if (acks.has(seq)) acks.get(seq)(bytes);
   };
   let media;
+  const cancel = () => {
+    pc.close();
+    for (const track of media?.getTracks() || []) track.stop();
+  };
+  signal?.addEventListener("abort", cancel, {once: true});
   try {
     if (withMic) {
-      media = await navigator.mediaDevices.getUserMedia({audio: {
+      const capture = navigator.mediaDevices.getUserMedia({audio: {
         echoCancellation: false, autoGainControl: false, noiseSuppression: false
       }});
+      try {
+        media = await timeout(capture, "microphone permission", 10000);
+      } catch (error) {
+        capture.then(stream => stream.getTracks().forEach(track => track.stop())).catch(() => {});
+        throw error;
+      }
+      if (signal?.aborted) throw signal.reason;
       for (const track of media.getAudioTracks()) pc.addTrack(track, media);
     }
     pc.onicecandidateerror = e => console.log("ICE candidate error", e.errorCode);
@@ -40,15 +52,26 @@ async function probeRoom(room, token, withMic, sequenceStart, delayMs) {
       });
     }), "gather " + pc.iceGatheringState);
     console.log("Offer host candidates:", (pc.localDescription.sdp.match(/ typ host/g) || []).length);
-    const response = await fetch("/offer", {method: "POST",
-      headers: {"Content-Type": "application/json", "Authorization": "Bearer " + token},
-      body: JSON.stringify({room, peer: "browser", delayMs, sdp: pc.localDescription.sdp,
-                            type: pc.localDescription.type})});
-    if (!response.ok) throw new Error("Offer rejected: " + response.status);
-    const {id, ...description} = await response.json();
+    const offer = {room, peer: "browser", delayMs, sdp: pc.localDescription.sdp,
+                   type: pc.localDescription.type};
+    let answer;
+    if (exchange) {
+      if (signal?.aborted) throw signal.reason;
+      answer = await exchange(offer, token, signal);
+    } else {
+      const response = await fetch("/offer", {method: "POST",
+        headers: {"Content-Type": "application/json", "Authorization": "Bearer " + token},
+        body: JSON.stringify(offer)});
+      if (!response.ok) throw new Error("Offer rejected: " + response.status);
+      answer = await response.json();
+    }
+    const {id, ...description} = answer;
     console.log("Answer host candidates:", (description.sdp.match(/ typ host/g) || []).length);
     await pc.setRemoteDescription(description);
-    await timeout(new Promise(resolve => data.addEventListener("open", resolve, {once: true})), "channel open " + pc.iceConnectionState);
+    await timeout(new Promise(resolve => {
+      if (data.readyState === "open") resolve();
+      else data.addEventListener("open", resolve, {once: true});
+    }), "channel open " + pc.iceConnectionState);
     const rtts = [];
     let totalBytes = 0;
     let maxBuffered = 0;
@@ -92,17 +115,119 @@ async function probeRoom(room, token, withMic, sequenceStart, delayMs) {
     window.labMedia = media;
     window.labChannel = data;
     return {id, rtts, totalBytes, maxBuffered, elapsedMs: performance.now() - bulkStart,
+            offerHostCandidates: (offer.sdp.match(/ typ host/g) || []).length,
+            offerMdns: (offer.sdp.match(/\.local /g) || []).length,
+            answerHostCandidates: (description.sdp.match(/ typ host/g) || []).length,
             localCandidate: local?.candidateType, remoteCandidate: remote?.candidateType,
             protocol: remote?.protocol, dtlsState: transport?.dtlsState,
             secureContext: isSecureContext, audioTracks: media?.getAudioTracks().length || 0};
   } catch (error) {
-    pc.close();
-    for (const track of media?.getTracks() || []) track.stop();
+    cancel();
     throw error;
+  } finally {
+    signal?.removeEventListener("abort", cancel);
   }
 }
 
 function stopPeer() {
   window.labPeer?.close();
   for (const track of window.labMedia?.getTracks() || []) track.stop();
+}
+
+async function copyExchange(offer, token, signal) {
+  document.querySelector("#offer").value = JSON.stringify({offer, token});
+  const join = document.querySelector("#join");
+  join.disabled = false;
+  let abort;
+  try {
+    return await timeout(new Promise((resolve, reject) => {
+      abort = () => reject(signal.reason);
+      signal?.addEventListener("abort", abort, {once: true});
+      join.onclick = () => {
+        try {
+          resolve(JSON.parse(document.querySelector("#answer").value));
+        } catch (error) {
+          reject(error);
+        }
+      };
+    }), "paste signaling answer", 90000);
+  } finally {
+    signal?.removeEventListener("abort", abort);
+    join.onclick = null;
+    join.disabled = true;
+    document.querySelector("#answer").value = "";
+    document.querySelector("#offer").value = "";
+  }
+}
+
+async function browserInventory() {
+  let adapter;
+  let webgpuError;
+  try {
+    if (navigator.gpu) adapter = await timeout(navigator.gpu.requestAdapter(), "WebGPU adapter", 3000);
+  } catch (error) {
+    webgpuError = error.name;
+  }
+  return {
+    browser: navigator.userAgent,
+    secureContext: isSecureContext,
+    microphoneAPI: !!navigator.mediaDevices?.getUserMedia,
+    webRTC: typeof RTCPeerConnection !== "undefined",
+    serviceWorker: !!navigator.serviceWorker,
+    webgpuAdapter: !!adapter,
+    webgpuFeatures: adapter ? [...adapter.features].sort() : [],
+    webgpuError
+  };
+}
+
+if (document.querySelector("#start")) {
+  let sequence = Number(sessionStorage.getItem("hydra-diagnostic-sequence")) || 1;
+  let attempt;
+  const start = document.querySelector("#start");
+  const stop = document.querySelector("#stop");
+  const result = document.querySelector("#result");
+  let cached = false;
+  cacheFrontend().then(value => { cached = value; }).catch(() => {});
+  start.onclick = async () => {
+    start.disabled = true;
+    stop.disabled = false;
+    attempt = new AbortController();
+    const code = document.querySelector("#code");
+    result.textContent = "Creating offer. Paste it into the receiver, then paste its answer here.";
+    try {
+      const probe = await probeRoom("hydra-feasibility", code.value,
+        document.querySelector("#mic").checked, sequence, 0, copyExchange, attempt.signal);
+      sequence += 31;
+      sessionStorage.setItem("hydra-diagnostic-sequence", String(sequence));
+      stop.disabled = false;
+      window.labChannel.onclose = () => {
+        stopPeer();
+        stop.disabled = true;
+        start.disabled = false;
+        result.textContent += "\nConnection closed. Create a new offer to reconnect.";
+      };
+      for (const track of window.labMedia?.getTracks() || []) {
+        for (const event of ["mute", "unmute", "ended"]) {
+          track.addEventListener(event, () => { result.textContent += "\nMicrophone: " + event; });
+        }
+      }
+      delete probe.id;
+      result.textContent = JSON.stringify({...await browserInventory(), cached, ...probe}, null, 2);
+    } catch (error) {
+      result.textContent = error.message || String(error);
+      start.disabled = false;
+      stop.disabled = true;
+      code.value = "";
+    }
+  };
+  stop.onclick = () => {
+    attempt?.abort();
+    window.labChannel?.close();
+    stopPeer();
+    stop.disabled = true;
+  };
+  window.addEventListener("pagehide", () => {
+    attempt?.abort();
+    stopPeer();
+  });
 }

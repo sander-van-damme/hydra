@@ -5,6 +5,7 @@ from pathlib import Path
 
 from common import Worker, emit, rss_kib, sha256, utc
 from inference import BASE, COMMON, MODEL, PUBLIC_FLAGS, chat, llama_server, require_offline
+from sprint2 import prima_base, prima_http
 from replay import check_capacity, render
 
 FACTS = ("amber-741", "cobalt-582", "jade-936")
@@ -53,6 +54,7 @@ def main():
     runtime = parser.add_mutually_exclusive_group(required=True)
     runtime.add_argument("--skippy", type=Path)
     runtime.add_argument("--llama", type=Path, help="Local llama-server CPU comparator")
+    runtime.add_argument("--prima", type=Path, help="Pinned Prima CPU server")
     runtime.add_argument("--endpoint", help="Already admitted local stage-zero HTTP endpoint; requires --once")
     runtime.add_argument("--tokenizer-only", action="store_true", help="Count the intended fixture without inference")
     parser.add_argument("--model-id", default=MODEL, help="Override the model ID for an external stage-zero API")
@@ -63,6 +65,7 @@ def main():
     parser.add_argument("--fill", type=int, required=True)
     parser.add_argument("--work", type=Path)
     parser.add_argument("--timeout", type=int, default=180)
+    parser.add_argument("--threads", type=int, choices=(1, 2, 4), default=2)
     parser.add_argument("--once", action="store_true", help="Only cold fill and continuation")
     args = parser.parse_args()
     if not args.tokenizer_only:
@@ -88,18 +91,25 @@ def main():
               "tokenizer_sha256": sha256(args.tokenizer)})
         return 0
     args.work.mkdir()
-    binary = args.skippy or args.llama
+    binary = args.skippy or args.llama or args.prima
     cmd = None
     if args.skippy:
+        settings = COMMON.copy()
+        for flag in ("--threads", "--threads-batch"):
+            settings[settings.index(flag) + 1] = str(args.threads)
         cmd = [str(binary.resolve()), "serve", "--model-path", str(args.weights.resolve()),
                "--model-id", MODEL, "--ctx-size", str(args.context), "--generation-concurrency", "1",
                "--kv-cache-type-k", "f16", "--kv-cache-type-v", "f16", "--prefix-cache", "on",
-               "--prefix-cache-ram", "512MiB", "--prefix-cache-min-tokens", "128"] + COMMON + PUBLIC_FLAGS
+               "--prefix-cache-ram", "512MiB", "--prefix-cache-min-tokens", "128"] + settings + PUBLIC_FLAGS
     if args.llama:
         cmd = llama_server(binary, args.weights, args.context)
-    result = {"runtime": "external" if args.endpoint else "llama.cpp" if args.llama else "Skippy", "id": f"context-{args.context}-{args.fill}", "started_at": utc(), "seed": 42,
+    if args.prima:
+        cmd = prima_base(binary.resolve(), args.weights.resolve(), args.context, args.threads) + prima_http()
+    runtime_name = "Prima.cpp" if args.prima else "llama.cpp" if args.llama else "Skippy"
+    result = {"runtime": "external" if args.endpoint else runtime_name, "id": f"context-{args.context}-{args.fill}", "started_at": utc(), "seed": 42,
               "workload": "three planted facts, synthetic fill, changed query, cold restart",
               "evidence": "measured-model-synthetic-context", "context_tokens": args.context,
+              "cpu_threads": args.threads if not args.llama and not args.endpoint else None,
               "minimum_prompt_tokens": args.fill, "weights_sha256": sha256(args.weights),
               "runtime_sha256": sha256(binary) if binary else None, "samples": [], "status": "FAIL"}
     try:

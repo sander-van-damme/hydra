@@ -1,8 +1,8 @@
 # Hydra implementation brief — start here
 
-Status: product brief, with first-round Stage 0 experiments complete and follow-up authorized. The next coding-agent assignment is [FEASIBILITY-SPRINT-2.md](FEASIBILITY-SPRINT-2.md): compare Skippy with Prima.cpp, investigate the three-node and native Windows gates, and prove browser/native interoperability. The [first sprint](FEASIBILITY-SPRINT.md) remains the original experimental scope and privacy policy. This is not authorization to build the complete application yet. Product decisions confirmed on 2026-12-23 are recorded in section 2; remaining proposals are not approved requirements until the owner confirms them. When approved, the first execution task is Stage 0. Do not start implementation merely because this document exists.
+Status: Stage 0 includes two feasibility sprints. [Sprint 2 results](FEASIBILITY-SPRINT-2-RESULTS.md) record verified same-host Skippy and Prima CPU splits and the remaining physical qualification gates. Prioritize Skippy for the mixed-platform laptop trial. Product decisions confirmed on 2026-12-23 are recorded in section 2. Production implementation requires a new owner instruction.
 
-Stage 0 measurements are recorded in the [feasibility results](FEASIBILITY-RESULTS.md). The [reproduction kit](../benchmarks/feasibility/README.md) covers the Cloud experiments and physical qualifications still needed.
+The [first-round report](FEASIBILITY-RESULTS.md), [sprint 2 assignment](FEASIBILITY-SPRINT-2.md) and [reproduction kit](../benchmarks/feasibility/README.md) preserve experiment scope, privacy requirements and owner test commands.
 
 ## 1. Objective and fixed requirements
 

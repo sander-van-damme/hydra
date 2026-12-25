@@ -29,16 +29,26 @@ class Receiver:
         self.static_hits = 0
 
     async def static(self, request):
-        name = {"/": "rtc.html", "/rtc.js": "rtc.js", "/sw.js": "sw.js"}[request.path]
+        name = {"/": "rtc.html", "/rtc.js": "rtc.js", "/sw.js": "sw.js", "/pcm.js": "pcm.js"}[request.path]
         if name != "sw.js":
             self.static_hits += 1
         return web.FileResponse(HERE / name)
 
     async def offer(self, request):
-        if not hmac.compare_digest(request.headers.get("Authorization", ""),
-                                   "Bearer " + self.credential):
+        self.authorize(request.headers.get("Authorization", ""))
+        return web.json_response(await self.accept(await request.json()))
+
+    def authorize(self, authorization):
+        if not hmac.compare_digest(authorization, "Bearer " + self.credential):
             raise web.HTTPUnauthorized()
-        body = await request.json()
+
+    async def admit(self, body, authorization):
+        self.authorize(authorization)
+        return await self.accept(body)
+
+    async def accept(self, body):
+        if not isinstance(body, dict) or body.get("type") != "offer" or not isinstance(body.get("sdp"), str):
+            raise web.HTTPBadRequest()
         if body.get("room") != ROOM or body.get("peer") not in {"browser", "native"}:
             raise web.HTTPForbidden()
         if len(self.peers) >= 3:
@@ -103,8 +113,8 @@ class Receiver:
             await connection.close()
             raise
         self.peers[identifier] = (connection, row)
-        return web.json_response({"id": identifier, "type": connection.localDescription.type,
-                                  "sdp": connection.localDescription.sdp})
+        return {"id": identifier, "type": connection.localDescription.type,
+                "sdp": connection.localDescription.sdp}
 
     async def close(self, identifier):
         connection, row = self.peers.pop(identifier)
@@ -153,7 +163,7 @@ async def run(args, result):
         raise RuntimeError("Run in the documented WAN-isolated namespace")
     receiver = Receiver()
     app = web.Application(client_max_size=128 * 1024)
-    for route in ("/", "/rtc.js", "/sw.js"):
+    for route in ("/", "/rtc.js", "/sw.js", "/pcm.js"):
         app.router.add_get(route, receiver.static)
     app.router.add_post("/offer", receiver.offer)
     runner = web.AppRunner(app, access_log=None)
@@ -171,10 +181,12 @@ async def run(args, result):
                     "media.peerconnection.ice.default_address_only": False,
                 })
             else:
-                launched = await pw.chromium.launch(executable_path=str(args.chromium), args=[
+                launched = await pw.chromium.launch(executable_path=str(args.chromium),
+                    chromium_sandbox=args.chromium_sandbox, args=[
                     "--use-fake-device-for-media-stream", "--disable-background-networking",
                     f"--use-file-for-fake-audio-capture={args.wav.resolve()}"])
             async with launched as browser:
+                result["browser_version"] = browser.version
                 context = await browser.new_context(permissions=[] if args.firefox else ["microphone"])
                 page = await context.new_page()
                 if args.debug_ice:
@@ -198,7 +210,6 @@ async def run(args, result):
                     await page.wait_for_function("() => ['closed','closing'].includes(labChannel.readyState)")
                     trial["interruption_observed"] = True
                     await page.evaluate("stopPeer()")
-                result["browser_version"] = browser.version
     finally:
         for identifier in list(receiver.peers):
             await receiver.close(identifier)
@@ -212,6 +223,7 @@ async def run(args, result):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--chromium", type=Path, default=Path("/usr/bin/chromium"))
+    parser.add_argument("--chromium-sandbox", action="store_true")
     parser.add_argument("--debug-ice", action="store_true")
     parser.add_argument("--host-network", action="store_true",
                         help="Diagnostic opt-in for hosts where isolated Chromium gets no candidates")

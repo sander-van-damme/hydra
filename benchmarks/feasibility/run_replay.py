@@ -7,6 +7,7 @@ from pathlib import Path
 
 from common import Worker, emit, sha256, utc
 from inference import BASE, COMMON, MODEL, PUBLIC_FLAGS, llama_server, require_offline
+from sprint2 import prima_base, prima_http
 
 
 if __name__ == "__main__":
@@ -14,6 +15,7 @@ if __name__ == "__main__":
     runtime = parser.add_mutually_exclusive_group(required=True)
     runtime.add_argument("--skippy", type=Path)
     runtime.add_argument("--llama", type=Path, help="Local llama-server CPU comparator")
+    runtime.add_argument("--prima", type=Path, help="Pinned Prima CPU server")
     parser.add_argument("--weights", required=True, type=Path)
     parser.add_argument("--work", required=True, type=Path)
     parser.add_argument("--context", type=int, default=2048)
@@ -27,7 +29,7 @@ if __name__ == "__main__":
             flag.startswith("--private-local-json=") for flag in args.replay_args):
         parser.error("The public server harness uses diagnostics logs. See the private opt-in section.")
     args.work.mkdir()
-    binary = args.skippy or args.llama
+    binary = args.skippy or args.llama or args.prima
     cmd = [str(binary.resolve()), "serve", "--model-path", str(args.weights.resolve()),
            "--model-id", MODEL, "--ctx-size", str(args.context), "--generation-concurrency", "1",
            "--prefix-cache", args.cache, "--prefix-cache-min-tokens", "64", "--prefix-cache-stride-tokens",
@@ -38,8 +40,13 @@ if __name__ == "__main__":
             cmd = llama_server(binary, args.weights, args.context) + ["--no-cache-prompt"]
         else:
             cmd = llama_server(binary, args.weights, args.context)
+    if args.prima:
+        if args.cache == "off":
+            parser.error("Prima replay uses the pinned server's default cache behavior")
+        cmd = prima_base(binary.resolve(), args.weights.resolve(), args.context, 2) + prima_http()
     with Worker(cmd, args.work / "server.log", env=dict(os.environ, SKIPPY_ANALYTICS="0")) as worker:
-        result = {"runtime": "llama.cpp" if args.llama else "Skippy", "id": "replay-model-readiness", "started_at": utc(), "workload": "Local replay server",
+        runtime_name = "Prima.cpp" if args.prima else "llama.cpp" if args.llama else "Skippy"
+        result = {"runtime": runtime_name, "id": "replay-model-readiness", "started_at": utc(), "workload": "Local replay server",
                   "evidence": "measured", "runtime_sha256": sha256(binary), "cache": args.cache,
                   "context_tokens": args.context, "weights_sha256": sha256(args.weights)}
         try:

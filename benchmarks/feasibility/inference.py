@@ -71,12 +71,12 @@ def require_offline():
         raise RuntimeError("Start this local-only stage benchmark in a namespace with just loopback.")
 
 
-def ready_socket(worker, port, timeout=90):
+def ready_socket(worker, port, timeout=90, host=HOST):
     while time.monotonic() - worker.started < timeout:
         if worker.process.poll() is not None:
             raise RuntimeError(f"Stage exited before readiness: {worker.process.returncode}")
         try:
-            with socket.create_connection((HOST, port), timeout=0.2):
+            with socket.create_connection((host, port), timeout=0.2):
                 return time.monotonic() - worker.started
         except OSError:
             time.sleep(0.1)
@@ -96,6 +96,21 @@ def loopback_bytes():
         if line.strip().startswith("lo:"):
             return int(line.split()[1])
     return 0
+
+
+def write_topology(plan, stage_configs):
+    """Keep the planner's endpoints and layer ownership for reverse token replies."""
+    entries = []
+    for stage in stage_configs:
+        entry = {key: stage[key] for key in
+                 ("stage_id", "stage_index", "layer_start", "layer_end", "load_mode")}
+        entry["endpoint"] = stage["bind_addr"]
+        entries.append(entry)
+    topology = {"topology_id": stage_configs[0]["topology_id"],
+                "model_id": stage_configs[0]["model_id"], "stages": entries}
+    path = plan / "topology.json"
+    path.write_text(json.dumps(topology, indent=2) + "\n", encoding="utf-8")
+    return path
 
 
 def execute(args, evidence):
@@ -133,9 +148,13 @@ def execute(args, evidence):
     if args.delay_ms or args.jitter_ms:
         evidence["emulated_network"] = {"delay_ms": args.delay_ms, "jitter_ms": args.jitter_ms}
     fields = ("stage_id", "layer_start", "layer_end", "cache_type_k", "cache_type_v", "load_mode")
+    configs = []
     for i in range(args.peers):
         config = json.loads((plan / f"stage-{i}.json").read_text())
+        configs.append(config)
         evidence["stages"].append({key: config.get(key) for key in fields})
+    topology_flags = [] if args.legacy_no_topology else ["--topology", str(write_topology(plan, configs))]
+    evidence["explicit_return_topology"] = bool(topology_flags)
     ranges = [(stage["layer_start"], stage["layer_end"]) for stage in evidence["stages"]]
     if ranges[0][0] != 0 or any(a >= b for a, b in ranges) or any(
             previous[1] != following[0] for previous, following in zip(ranges, ranges[1:])):
@@ -150,7 +169,7 @@ def execute(args, evidence):
                     flags += ["--downstream-wire-delay-ms", str(args.delay_ms),
                               "--downstream-wire-jitter-ms", str(args.jitter_ms)]
                 stage = stack.enter_context(Worker(command + ["serve", "--config",
-                    str(plan / f"stage-{i}.json"), "--stage-transport", "binary"] + COMMON + flags,
+                    str(plan / f"stage-{i}.json"), "--stage-transport", "binary"] + topology_flags + COMMON + flags,
                     folder / f"{phase}-{i}.log"))
                 loaded = ready_socket(stage, ports[i]) if i else stage.ready(BASE, timeout=160)
                 evidence["load_seconds"].append({"stage": i, "phase": phase, "seconds": loaded})
@@ -201,6 +220,7 @@ def main():
     parser.add_argument("--peers", type=int, choices=(2, 3), default=2)
     parser.add_argument("--delay-ms", type=float, default=0)
     parser.add_argument("--jitter-ms", type=float, default=0)
+    parser.add_argument("--legacy-no-topology", action="store_true", help="Reproduce the original missing return route")
     args = parser.parse_args()
     require_offline()
     args.work = args.work.resolve()

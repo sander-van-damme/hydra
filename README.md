@@ -4,7 +4,7 @@
 
 Hydra is a native-first, local-first workspace for in-person tabletop role-playing sessions. The devices around a table cooperate to capture clearer audio, run local AI, maintain shared session notes, and exchange files. Each connected device is a head of the Hydra.
 
-> Project status: Stage 0 first-round experiments are available. **Next coding-agent assignment: [Feasibility sprint 2 — Skippy vs Prima.cpp](docs/FEASIBILITY-SPRINT-2.md)**. The [first-round results](docs/FEASIBILITY-RESULTS.md) and [reproduction kit](benchmarks/feasibility/README.md) record measured Cloud runs and remaining physical-device gates. See the [implementation brief](docs/IMPLEMENTATION-BRIEF.md).
+> Project status: Stage 0 compared Skippy and Prima.cpp on real Cloud CPU runs. The [sprint 2 results](docs/FEASIBILITY-SPRINT-2-RESULTS.md) record the Skippy three-stage fix, matched results and remaining native Windows, phone and 35B/128K gates. See the [reproduction kit](benchmarks/feasibility/README.md) and [implementation brief](docs/IMPLEMENTATION-BRIEF.md).
 
 ## Product direction
 

@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 import sys
 
-from aiohttp import web
+from aiohttp import ClientSession, WSServerHandshakeError, web
 from playwright.async_api import async_playwright
 
 from common import emit, percentiles, sha256, utc, verify_public_fixture
@@ -48,8 +48,8 @@ def tls_config(work):
 
 
 JS = """
-async ([room, token, useMic, start]) => {
-  const socket = new WebSocket(location.origin.replace("https:", "wss:") + "/socket");
+async ([room, token, useMic, start, endpoint]) => {
+  const socket = new WebSocket((endpoint || location.origin).replace("https:", "wss:") + "/socket");
   socket.binaryType = "arraybuffer";
   const opened = new Promise((resolve, reject) => {
     socket.onopen = resolve;
@@ -126,11 +126,12 @@ async def run(args, result):
         context, trust = tls_config(args.work.resolve())
         host, origin = "127.0.0.1", ORIGIN
     token = secrets.token_urlsafe(32)
+    front_origin = "https://127.0.0.1:19092" if args.cross_origin else origin
     rows = result["trials"] = []
     static_hits = 0
 
     async def socket_handler(request):
-        if request.headers.get("Origin") != origin:
+        if request.headers.get("Origin") != front_origin:
             raise web.HTTPForbidden()
         ws = web.WebSocketResponse(max_msg_size=8192, receive_timeout=5)
         await ws.prepare(request)
@@ -204,15 +205,17 @@ document.querySelector("#start").onclick = async () => {
 
     app = web.Application()
     app.router.add_get("/socket", socket_handler)
+    frontend = web.Application() if args.cross_origin else app
     if args.listen:
-        app.router.add_get("/lan.js", manual_script)
+        frontend.router.add_get("/lan.js", manual_script)
     for route in ("/", "/pcm.js", "/rtc.js", "/sw.js"):
         if route == "/rtc.js" or route == "/sw.js":
-            app.router.add_get(route, asset)
+            frontend.router.add_get(route, asset)
         else:
-            app.router.add_get(route, page_handler)
+            frontend.router.add_get(route, page_handler)
     runner = web.AppRunner(app, access_log=None)
     await runner.setup()
+    front_runner = web.AppRunner(frontend, access_log=None) if args.cross_origin else None
     temporary_trust = None
     try:
         if args.task_nss:
@@ -225,6 +228,17 @@ document.querySelector("#start").onclick = async () => {
                             "-t", "C,,", "-i", str(args.work.resolve() / "ca.pem")],
                            capture_output=True, check=True, timeout=10)
         await web.TCPSite(runner, host, 19091, ssl_context=context).start()
+        if front_runner:
+            await front_runner.setup()
+            await web.TCPSite(front_runner, host, 19092, ssl_context=context).start()
+            client_tls = ssl.create_default_context(cafile=str(args.work / "ca.pem"))
+            async with ClientSession() as client:
+                try:
+                    async with client.ws_connect(origin.replace("https:", "wss:") + "/socket",
+                                                 ssl=client_tls, origin=origin):
+                        raise RuntimeError("Unexpected successful WebSocket upgrade from the wrong origin")
+                except WSServerHandshakeError as exc:
+                    result["unlisted_origin_http"] = exc.status
         if args.listen:
             print(f"Open {origin} on the test LAN. Test credential: {token}", file=sys.stderr, flush=True)
             print(f"Receiver closes after {args.listen_seconds} seconds.", file=sys.stderr, flush=True)
@@ -232,25 +246,34 @@ document.querySelector("#start").onclick = async () => {
             return any(row["nonzero_frames"] for row in rows)
         async with async_playwright() as pw:
             async with await pw.chromium.launch(executable_path=str(args.chromium),
+                    chromium_sandbox=args.chromium_sandbox,
                     env=dict(os.environ, XDG_DATA_HOME=str(trust)), args=[
                         "--use-fake-device-for-media-stream", "--disable-background-networking",
                         f"--use-file-for-fake-audio-capture={args.wav.resolve()}"]) as browser:
                 browser_context = await browser.new_context(permissions=["microphone"])
                 page = await browser_context.new_page()
-                await page.goto(ORIGIN)
+                await page.goto(front_origin)
                 result["browser_version"] = browser.version
                 result["cached_assets"] = await page.evaluate("cacheFrontend()")
                 await page.wait_for_function("() => !!navigator.serviceWorker.controller")
                 before = static_hits
                 await page.reload()
                 result["cache_reload_without_static_fetch"] = static_hits == before
-                result["unauthenticated"] = await page.evaluate(JS, [ROOM, "invalid", False, 0])
+                result["unauthenticated"] = await page.evaluate(JS, [ROOM, "invalid", False, 0, origin])
                 for i in range(2):
+                    if i == 1 and front_runner:
+                        await front_runner.cleanup()
+                        front_runner = None
+                        await page.reload()
+                        result["cached_reload_with_origin_stopped"] = await page.evaluate(
+                            'fetch("/offline-probe", {cache: "no-store"}).then(() => false, () => true)')
                     started = time.monotonic()
-                    trial = await page.evaluate(JS, [ROOM, token, True, 1 + i * 500])
+                    trial = await page.evaluate(JS, [ROOM, token, True, 1 + i * 500, origin])
                     trial["rtt_ms"] = percentiles(trial.pop("rtt"))
                     rows[i].update(trial, elapsed_seconds=time.monotonic() - started)
     finally:
+        if front_runner:
+            await front_runner.cleanup()
         await runner.cleanup()
         if temporary_trust:
             database, nickname = temporary_trust
@@ -261,6 +284,8 @@ document.querySelector("#start").onclick = async () => {
             for filename in ("ca.key", "server.key", "server.csr"):
                 (args.work / filename).unlink(missing_ok=True)
     return (result["unauthenticated"].get("auth") == "DENIED"
+            and (not args.cross_origin or (result.get("unlisted_origin_http") == 403
+                                           and result.get("cached_reload_with_origin_stopped")))
             and result["cache_reload_without_static_fetch"] and len(rows) == 2 and all(
         r["secureContext"] and r["nonzero_frames"] > 0 and r["interrupted"] for r in rows))
 
@@ -268,6 +293,9 @@ document.querySelector("#start").onclick = async () => {
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--chromium", default=Path("/usr/bin/chromium"), type=Path)
+    parser.add_argument("--chromium-sandbox", action="store_true")
+    parser.add_argument("--cross-origin", action="store_true",
+                        help="Use a separate HTTPS frontend and explicitly allow its Origin at WSS ingress")
     parser.add_argument("--task-nss", action="store_true",
                         help="Temporarily trust this run's test CA in the dedicated task user's NSS store")
     parser.add_argument("--wav", type=Path)
@@ -277,6 +305,8 @@ if __name__ == "__main__":
     parser.add_argument("--cert", type=Path)
     parser.add_argument("--key", type=Path)
     args = parser.parse_args()
+    if args.listen and args.cross_origin:
+        parser.error("--cross-origin is for the isolated automation")
     if not args.listen and (not args.wav or not args.work):
         parser.error("Automated run requires --wav and --work.")
     if not args.listen:
@@ -286,6 +316,7 @@ if __name__ == "__main__":
     result = {"id": "browser-native-wss", "started_at": utc(), "evidence": "virtual-peers",
               "workload": "Browser fixture PCM over WebSocket TLS, rejection and reconnect",
               "audio_sha256": sha256(args.wav) if args.wav else None,
+              "cross_origin": args.cross_origin,
               "topology": "manual dedicated LAN" if args.listen else "one offline veth namespace"}
     if args.listen:
         result.update(evidence="physical-device-when-executed", workload="manual consented microphone test")

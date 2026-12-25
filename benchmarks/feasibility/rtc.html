@@ -1,6 +1,17 @@
 <!doctype html>
+<html lang="en">
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hydra WebRTC diagnostic</title>
 <h1>Hydra WebRTC diagnostic</h1>
-<p>Automation runs the diagnostic with a public audio fixture.</p>
+<p>Use a trusted HTTPS test origin. Copy signaling messages locally. Speak a short test phrase only if you consent to sending it directly to the test receiver.</p>
+<label>Receiver code <input id="code" type="password" autocomplete="off"></label>
+<label><input id="mic" type="checkbox"> Use my microphone</label>
+<button id="start">Create offer</button>
+<button id="stop" disabled>Stop microphone and connection</button>
+<p><label>Offer for the receiver<br><textarea id="offer" rows="3" cols="32" readonly></textarea></label></p>
+<p><label>Answer from the receiver<br><textarea id="answer" rows="3" cols="32"></textarea></label>
+<button id="join" disabled>Connect</button></p>
+<pre id="result" aria-live="polite"></pre>
 <script src="/rtc.js"></script>
+</html>

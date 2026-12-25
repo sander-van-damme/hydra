@@ -1,5 +1,6 @@
 """Public-only, offline Mesh LLM routing and reconnect probe on two native nodes."""
 import argparse
+from contextlib import ExitStack
 import os
 import subprocess
 import time
@@ -24,6 +25,59 @@ def wait_value(worker, fn, seconds=100):
     raise TimeoutError("Mesh status did not reach required state")
 
 
+def managed_split(args, result, env, prefix):
+    config = args.work / "local-only.toml"
+    config.write_text('[runtime]\npeer_model_downloads = false\n[runtime.kv_cache.disk]\nmode = "off"\n'
+                      '[defaults.skippy]\nsource_policy = "local-required"\n')
+    common = prefix + ["--config", str(config), "--split", "--gguf", str(args.weights.resolve()),
+                       "--model", "hydra-lab", "--ctx-size", "2048", "--llama-flavor", "cpu", "--max-vram", "2"]
+    invite = args.work / "invite.join"
+    status_urls = [f"http://127.0.0.1:{19313 + i}" for i in range(args.split_nodes)]
+    fronts = [f"http://127.0.0.1:{19337 + i}" for i in range(args.split_nodes)]
+    result["observations"] = []
+
+    def command(i):
+        opts = ["--bind-ip", f"10.77.0.{1 + i % 2}", "--bind-port", str(19447 + i),
+                "--port", str(19337 + i), "--console", str(19313 + i), "--name", f"hydra-{i}"]
+        if i:
+            opts += ["--join-file", str(invite)]
+        return common + opts + ["serve"]
+
+    def inspect():
+        observations = []
+        for i, url in enumerate(status_urls):
+            stages = request_json(url, "/api/runtime/stages", timeout=2)
+            for topology in stages.get("topologies", []):
+                owners = {stage.get("node_id") for stage in topology.get("stages", [])} - {None}
+                if owners:
+                    observations.append({"node_index": i, "stage_owners": len(owners),
+                                         "stage_count": len(topology["stages"])})
+        result["observations"] = observations
+        for row in observations:
+            if row["stage_owners"] != args.split_nodes:
+                continue
+            i = row["node_index"]
+            status = request_json(status_urls[i], "/api/status", timeout=2)
+            if status.get("node_state") == "serving" and status.get("llama_ready"):
+                return i + 1
+        return None
+
+    with ExitStack() as stack:
+        seed = stack.enter_context(Worker(command(0), args.work / "node-0.log", env=env))
+        token = wait_value(seed, lambda: request_json(status_urls[0], "/api/status", timeout=2).get("token"),
+                           seconds=30)
+        with os.fdopen(os.open(invite, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as out:
+            out.write(token)
+        stack.callback(invite.unlink, missing_ok=True)
+        for i in range(1, args.split_nodes):
+            stack.enter_context(Worker(command(i), args.work / f"node-{i}.log", env=env))
+        i = wait_value(seed, inspect, seconds=45) - 1
+        models = wait_value(seed, lambda: request_json(fronts[i], "/v1/models", timeout=2).get("data"), seconds=15)
+        text, metrics = chat(fronts[i], models[0]["id"], "What is the capital of France?", 16, timeout=30)
+        result["generation"] = {"expected_answer": "paris" in text.casefold(), **metrics}
+        return result["generation"]["expected_answer"]
+
+
 def run(args, result):
     if any(subprocess.check_output(["ip", *flag, "route", "show", "default"]).strip()
            for flag in ([], ["-6"])):
@@ -31,6 +85,8 @@ def run(args, result):
     args.work.mkdir(mode=0o700)
     env = dict(os.environ, MESH_LLM_ANALYTICS="0", SKIPPY_ANALYTICS="0")
     prefix = [str(args.mesh.resolve()), "--mesh-discovery-mode", "mdns"]
+    if args.split_nodes:
+        return managed_split(args, result, dict(env, MESH_LLM_EPHEMERAL_KEY="1"), prefix)
     host_config, client_config = [args.work / f"{role}.toml" for role in ("host", "client")]
     config_text = '[runtime.kv_cache.disk]\nmode = "off"\n'
     for config in (host_config, client_config):
@@ -75,10 +131,14 @@ if __name__ == "__main__":
     parser.add_argument("--mesh", required=True, type=Path)
     parser.add_argument("--weights", required=True, type=Path)
     parser.add_argument("--work", required=True, type=Path)
+    parser.add_argument("--split-nodes", type=int, choices=(2, 3), help="Force actual Mesh placement with pinned local GGUF")
     args = parser.parse_args()
     args.work = args.work.resolve()
-    result = {"id": "mesh-native-mdns", "started_at": utc(), "evidence": "virtual-peers",
-              "workload": "Mesh LAN-invite native request routing and client restart",
+    result = {"id": "mesh-managed-split" if args.split_nodes else "mesh-native-mdns",
+              "started_at": utc(), "evidence": "virtual-peers",
+              "workload": "Mesh-managed split with pinned local GGUF" if args.split_nodes else
+              "Mesh LAN-invite native request routing and client restart",
+              "requested_split_nodes": args.split_nodes,
               "runtime_sha256": sha256(args.mesh), "weights_sha256": sha256(args.weights)}
     try:
         result["status"] = "PASS" if run(args, result) else "FAIL"
