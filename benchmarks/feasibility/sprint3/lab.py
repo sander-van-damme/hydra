@@ -2,6 +2,7 @@
 import argparse
 import asyncio
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -190,8 +191,9 @@ class Lab:
             reply.raise_for_status()
             return await reply.json() if reply.status != 204 else None
 
-    async def upload(self, node, path):
-        with path.open("rb") as content:
+    async def upload(self, node, body):
+        source = body.open("rb") if isinstance(body, Path) else io.BytesIO(body)
+        with source as content:
             async with self.client.put(node.base + "/api/file?name=fixture.bin", data=content,
                                        headers={"Authorization": "Bearer " + self.token}) as reply:
                 reply.raise_for_status()
