@@ -325,6 +325,27 @@ class Plugin:
             collection[event_id] = text
         return web.json_response({"generation": self.room.generation})
 
+    async def replay(self, request):
+        # This is a feasibility-only action. The transcript never goes back to
+        # the caller. It enters Skippy through the node's local Mesh API.
+        row = await request.json()
+        if row.get("generation") != self.room.generation or not self.room.active_input:
+            raise web.HTTPConflict()
+        api_port = self.config.get("inference_port")
+        if not api_port:
+            raise web.HTTPServiceUnavailable()
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from inference import chat
+        prompt = "\n".join(self.room.active_input.values())
+        try:
+            output, metrics = await asyncio.to_thread(
+                chat, f"http://127.0.0.1:{api_port}", "hydra-lab", prompt, 24, timeout=30
+            )
+        except (RuntimeError, ValueError, OSError):
+            raise web.HTTPBadGateway() from None
+        return web.json_response({**metrics, "expected_answer": "paris" in output.casefold()})
+
     async def announce(self, row, target=""):
         await self.channel(CHANNELS[2], self.packet("share", digest=row["digest"],
                            name=row["name"], size=row["size"]), target)
@@ -433,6 +454,7 @@ class Plugin:
         app.add_routes([web.get("/", lambda _: web.FileResponse(STATIC / "index.html")),
                         web.get("/api/status", self.status), web.post("/api/join", self.join),
                         web.get("/api/ping", self.ping), web.post("/api/state", self.state),
+                        web.post("/api/replay", self.replay),
                         web.get("/api/audio", self.audio), web.put("/api/file", self.upload),
                         web.get("/api/file/{digest}", self.download),
                         web.delete("/api/file/{digest}", self.delete)])

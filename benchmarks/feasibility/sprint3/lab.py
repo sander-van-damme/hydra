@@ -74,6 +74,8 @@ class Node:
                    "devices": self.lab.devices if not outsider else {"outsider": secrets.token_hex(32)},
                    "bind": "127.0.0.1", "port": self.front, "origins": [self.base]}
         gateway.update(self.lab.tls_paths)
+        if self.lab.options.weights and not outsider:
+            gateway["inference_port"] = 19630 + self.index
         settings.write_text(json.dumps(gateway))
         settings.chmod(0o600)
         config.write_text(
@@ -93,9 +95,10 @@ class Node:
             invite.write_text(join)
             invite.chmod(0o600)
             args += ["--join-file", str(invite)]
-        if self.lab.options.weights and not outsider:
+        if self.lab.options.weights and not outsider and (
+                not self.lab.options.observer or self.index < len(self.lab.nodes) - 1):
             args += ["--split", "--gguf", str(self.lab.options.weights), "--model", "hydra-lab",
-                     "--ctx-size", "2048", "--llama-flavor", "cpu", "--max-vram", "2"]
+                     "--ctx-size", "2048", "--llama-flavor", "cpu", "--max-vram", str(self.lab.options.budget)]
             if self.lab.options.topology:
                 args += ["--split-topology-lock", str(self.lab.options.topology)]
         if self.lab.options.speech and self.index == 0:
@@ -158,6 +161,8 @@ class Lab:
                 path.write_text(key.private_bytes_raw().hex())
                 path.chmod(0o600)
                 identities.append(key.public_key().public_bytes_raw().hex())
+            if self.options.observer:
+                identities.pop()
             n = len(identities)
             self.options.topology = self.work / "topology.json"
             self.options.topology.write_text(json.dumps({
@@ -291,14 +296,18 @@ class Lab:
             return best
         raise TimeoutError("no serving Mesh split topology")
 
-    async def generation(self, coordinator, stages):
+    async def generation(self, coordinator, stages, source=None):
         pids = [node.process.pid for node in self.nodes]
         before = [process_cpu_seconds(pid) for pid in pids]
-        output, metrics = await asyncio.to_thread(chat, coordinator.openai, "hydra-lab",
-            "What is the capital of France? Answer in a short sentence.", 24, timeout=30)
+        if source:
+            metrics = await self.post(source, "replay", {"generation": 1})
+        else:
+            output, metrics = await asyncio.to_thread(chat, coordinator.openai, "hydra-lab",
+                "What is the capital of France? Answer in a short sentence.", 24, timeout=30)
+            metrics["expected_answer"] = "paris" in output.casefold()
         after = [process_cpu_seconds(pid) for pid in pids]
         ranges = sorted((s["start"], s["end"]) for s in stages if s["start"] is not None and s["end"] is not None)
-        return {**metrics, "expected_answer": "paris" in output.casefold(),
+        return {**metrics, "replayed_replicated_input": bool(source),
                 "stage_owners": len({s["owner"] for s in stages} - {None}), "stages": stages,
                 "complete_layer_partition": bool(ranges and ranges[0][0] == 0
                     and ranges[-1][1] == self.options.layers
@@ -314,7 +323,8 @@ class Lab:
         marker = "hydra-volatile-" + uuid.uuid4().hex
         self.marker = marker.encode()
         await self.post(a, "state", {"generation": 1, "note": marker})
-        await self.post(a, "state", {"generation": 1, "input": marker})
+        await self.post(a, "state", {"generation": 1, "input":
+                        f"Fixture identifier {marker}. What is the capital of France? Answer in one short sentence."})
         async def note_replicated():
             state = await c.status()
             return state["notes"] == state["input_segments"] == 1
@@ -429,6 +439,22 @@ class Lab:
                 except (OSError, RuntimeError, TimeoutError) as exc:
                     self.report.setdefault("inference_recovery_attempt_errors", []).append(type(exc).__name__)
                     await asyncio.sleep(2)
+            if self.options.observer and "inference_after_seed_rejoin" not in self.report:
+                observer = self.nodes[-1]
+                await asyncio.gather(*(node.stop() for node in self.nodes[:-1]))
+                started = time.monotonic()
+                volatile = await observer.status()
+                self.report["observer_retained_input_segments"] = volatile["input_segments"]
+                bootstrap = await wait(observer.discovery)
+                await asyncio.gather(*(node.start(bootstrap) for node in self.nodes[:-1]))
+                self.report["cold_compute_discovery_seconds"] = await self.wait_peers(self.nodes)
+                rebuilt = await self.placement(seconds=40)
+                self.report["cold_compute_load_and_replan_seconds"] = time.monotonic() - started
+                self.report["cold_compute_prefill_output"] = await self.generation(*rebuilt, source=observer)
+                self.report["cold_compute_resume_seconds"] = time.monotonic() - started
+                self.report["cold_compute_same_room"] = (await observer.status())["room"] == prior["room"]
+                await asyncio.gather(*(self.post(node, "state", {"generation": 1, "sync": True})
+                                       for node in self.nodes[:-1]))
         await self.post(b, "state", {"generation": 1, "reset": True})
         async def reset():
             return (await c.status())["generation"] == 2 and (await a.status())["generation"] == 2
@@ -482,6 +508,8 @@ def main():
     parser.add_argument("--lock-manifest")
     parser.add_argument("--require-stages", type=int, default=3)
     parser.add_argument("--layers", type=int, choices=(24, 32), default=24)
+    parser.add_argument("--budget", type=int, choices=(2, 3, 4), default=2)
+    parser.add_argument("--observer", action="store_true", help="Keep the last peer model-free for rebuild")
     parser.add_argument("--work", type=lambda p: Path(p).resolve(), required=True)
     parser.add_argument("--nodes", type=int, choices=(3, 4, 5), default=3)
     parser.add_argument("--mib", type=int, nargs="+", choices=(1, 10, 100), default=[10])
@@ -492,6 +520,8 @@ def main():
     parser.add_argument("--rotate-gateway", action="store_true")
     parser.add_argument("--audio-fixture", type=Path)
     args = parser.parse_args()
+    if args.observer and (not args.weights or args.nodes < 4):
+        parser.error("--observer requires a real model and at least four nodes")
     args.work.mkdir(mode=0o700)
     if args.weights:
         verify_public_fixture("qwen05" if args.layers == 24 else "qwen4", args.weights)
@@ -502,7 +532,8 @@ def main():
             "mesh_sha256": sha256(args.mesh), "network": "veth" if args.veth else "loopback",
             "model": bool(args.weights), "speech_model": bool(args.speech),
             "requested_stages": args.require_stages if args.weights else None,
-            "locked": bool(args.lock_manifest or args.topology), "tls": args.tls}
+            "locked": bool(args.lock_manifest or args.topology), "tls": args.tls,
+            "budget_gib_per_inference_peer": args.budget if args.weights else None}
     try:
         info["status"] = "PASS" if asyncio.run(asyncio.wait_for(Lab(args, info).run(), 210)) else "FAIL"
     except (OSError, RuntimeError, TimeoutError, ValueError, ClientError, subprocess.SubprocessError) as exc:

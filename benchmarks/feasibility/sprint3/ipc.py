@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import socket
 import struct
+import tempfile
 import uuid
 
 LIMIT = 128 * 1024
@@ -39,16 +40,28 @@ class Pipe:
     def recv(self, size):
         import pywintypes
         import win32file
+        operation = overlapped()
+        buffer = win32file.AllocateReadBuffer(size)
         try:
-            return win32file.ReadFile(self.handle, size)[1]
+            win32file.ReadFile(self.handle, buffer, operation)
+            actual = win32file.GetOverlappedResult(self.handle, operation, True)
+            return bytes(buffer[:actual])
         except pywintypes.error as exc:
             if exc.winerror in (109, 232):
                 return b""
             raise OSError("Named pipe read failed") from exc
+        finally:
+            operation.hEvent.Close()
 
     def sendall(self, data):
         import win32file
-        win32file.WriteFile(self.handle, data)
+        operation = overlapped()
+        try:
+            win32file.WriteFile(self.handle, data, operation)
+            if win32file.GetOverlappedResult(self.handle, operation, True) != len(data):
+                raise OSError("Incomplete named pipe write")
+        finally:
+            operation.hEvent.Close()
 
     def close(self):
         self.handle.Close()
@@ -58,6 +71,14 @@ class Pipe:
 
     def __exit__(self, *_):
         self.close()
+
+
+def overlapped():
+    import pywintypes
+    import win32event
+    operation = pywintypes.OVERLAPPED()
+    operation.hEvent = win32event.CreateEvent(None, True, False, None)
+    return operation
 
 
 def connect(endpoint, kind):
@@ -74,28 +95,45 @@ def connect(endpoint, kind):
         import win32file
         import win32pipe
         win32pipe.WaitNamedPipe(endpoint, 10000)
-        return Pipe(win32file.CreateFile(endpoint, 0xC0000000, 0, None, 3, 0, None))
+        return Pipe(win32file.CreateFile(endpoint, 0xC0000000, 0, None, 3,
+                                        win32file.FILE_FLAG_OVERLAPPED, None))
     raise ValueError("Unsupported local IPC kind")
 
 
 def listen(directory):
     if os.name == "nt":
         import pywintypes
+        import win32file
         import win32pipe
         endpoint = rf"\\.\pipe\hydra-lab-{uuid.uuid4().hex}"
-        handle = win32pipe.CreateNamedPipe(endpoint, 3, 0, 1, LIMIT, LIMIT, 10000, None)
+        handle = win32pipe.CreateNamedPipe(endpoint, 3 | win32file.FILE_FLAG_OVERLAPPED,
+                                           0, 1, LIMIT, LIMIT, 10000, None)
 
         def accept():
+            operation = overlapped()
             try:
-                win32pipe.ConnectNamedPipe(handle, None)
-            except pywintypes.error as exc:
-                if exc.winerror != 535:
-                    handle.Close()
-                    raise
-            return Pipe(handle)
+                try:
+                    result = win32pipe.ConnectNamedPipe(handle, operation)
+                    if result == 997:
+                        win32file.GetOverlappedResult(handle, operation, True)
+                except pywintypes.error as exc:
+                    if exc.winerror == 997:
+                        win32file.GetOverlappedResult(handle, operation, True)
+                    elif exc.winerror != 535:
+                        raise
+                return Pipe(handle)
+            except BaseException:
+                handle.Close()
+                raise
+            finally:
+                operation.hEvent.Close()
         return endpoint, accept
 
     endpoint = str(Path(directory) / f"s-{uuid.uuid4().hex[:12]}")
+    sandbox = None
+    if len(os.fsencode(endpoint)) >= 100:
+        sandbox = tempfile.TemporaryDirectory(prefix="hydra-ipc-")
+        endpoint = str(Path(sandbox.name) / "stream")
     listener = socket.socket(socket.AF_UNIX)
     listener.settimeout(10)
     listener.bind(endpoint)
@@ -110,4 +148,6 @@ def listen(directory):
         finally:
             listener.close()
             Path(endpoint).unlink(missing_ok=True)
+            if sandbox:
+                sandbox.cleanup()
     return endpoint, accept

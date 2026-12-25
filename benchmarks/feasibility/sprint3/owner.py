@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import ipaddress
 import json
+import platform
 from pathlib import Path
 import secrets
 import ssl
@@ -14,7 +15,7 @@ from urllib.parse import quote
 
 from aiohttp import ClientSession, TCPConnector
 from lab import Node, mesh_env, wait
-from room import synthetic_frame
+from room import AUDIO, synthetic_frame
 
 
 def private(path, data):
@@ -88,7 +89,7 @@ async def client(args):
         elif args.operation == "get":
             output = args.output
             check = hashlib.sha256()
-            staging = output.with_name(output.name + ".part")
+            staging = output.with_name(output.name + "." + secrets.token_hex(4) + ".part")
             try:
                 async with http.get(base + "/api/file/" + args.value) as response:
                     response.raise_for_status()
@@ -107,17 +108,32 @@ async def client(args):
         elif args.operation == "delete":
             async with http.delete(base + "/api/file/" + args.value) as response:
                 response.raise_for_status()
-        elif args.operation == "signal":
+        elif args.operation in {"signal", "capture"}:
             index = int(args.value or 0)
             target = status["peers"][index]
             async with http.ws_connect(base.replace("https:", "wss:") + "/api/audio") as ws:
                 await ws.send_json({"token": token, "target": target, "source": secrets.token_hex(12)})
                 if (await ws.receive()).data != "ready":
                     raise RuntimeError("Audio not admitted")
-                for seq in range(150):
-                    await ws.send_bytes(synthetic_frame(seq, time.monotonic_ns() // 1000))
-                    await asyncio.sleep(.02)
-                print("Sent 150 synthetic mono PCM frames. Check receiver status.")
+                if args.operation == "capture":
+                    device_type = {"Windows": "dshow", "Darwin": "avfoundation", "Linux": "pulse"}[platform.system()]
+                    process = await asyncio.create_subprocess_exec("ffmpeg", "-nostdin", "-loglevel", "error",
+                        "-f", device_type, "-i", args.device, "-t", "3", "-ac", "1", "-ar", "48000",
+                        "-f", "s16le", "pipe:1", stdout=asyncio.subprocess.PIPE)
+                    try:
+                        for seq in range(150):
+                            pcm = await asyncio.wait_for(process.stdout.readexactly(1920), 5)
+                            await ws.send_bytes(AUDIO.pack(seq, seq * 960, time.monotonic_ns() // 1000,
+                                                         48000, 1) + pcm)
+                    finally:
+                        if process.returncode is None:
+                            process.terminate()
+                            await process.wait()
+                else:
+                    for seq in range(150):
+                        await ws.send_bytes(synthetic_frame(seq, time.monotonic_ns() // 1000))
+                        await asyncio.sleep(.02)
+                print("Sent 150 mono PCM frames. Check receiver status.")
 
 
 if __name__ == "__main__":
@@ -138,7 +154,8 @@ if __name__ == "__main__":
     cli.add_argument("--url", required=True)
     cli.add_argument("--ca", type=Path)
     cli.add_argument("--output", type=Path)
-    cli.add_argument("operation", choices=("status", "put", "get", "delete", "signal"))
+    cli.add_argument("--device", help="Explicit consented FFmpeg input device")
+    cli.add_argument("operation", choices=("status", "put", "get", "delete", "signal", "capture"))
     cli.add_argument("value", nargs="?")
     args = parser.parse_args()
     if args.action == "init":
@@ -150,4 +167,6 @@ if __name__ == "__main__":
             parser.error("Provide a file path for put or a digest for get/delete")
         if args.operation == "get" and not args.output:
             parser.error("Provide --output for get")
+        if args.operation == "capture" and not args.device:
+            parser.error("Choose an explicit microphone with --device")
         asyncio.run(client(args))
