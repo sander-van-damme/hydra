@@ -16,7 +16,8 @@
     "pooled_cli": "2.0.1",
     "dawn_node_webgpu": "0.6.1",
     "crd3": "7fd4515eea411f0f9c5d0a03a8b6b8b2da464e81",
-    "prima_cpp": "288df6a2cc2120387e12d6f40798f30cc525c9ea"
+    "prima_cpp": "288df6a2cc2120387e12d6f40798f30cc525c9ea",
+    "mesh_sprint3_plugin_source": "ad237997506ee31297749f656483ab0c14fd093f"
   },
   "artifacts": {
     "skippy-linux": {
@@ -208,6 +209,18 @@
       "path": "runtimes/linux-x86_64-vulkan/skippy-v0.80.18-linux-x86_64-vulkan.tar.gz",
       "bytes": 104416392,
       "sha256": "43de611665017ca4cd32430b96bc07a0398b097406dbaa9b9ac68237c191c8eb"
+    },
+    "mesh-windows": {
+      "url": "https://github.com/Mesh-LLM/mesh-llm/releases/download/v0.81.0/mesh-llm-v0.81.0-x86_64-pc-windows-msvc.zip",
+      "path": "runtimes/mesh-windows/mesh-llm-v0.81.0-x86_64-pc-windows-msvc.zip",
+      "bytes": 53735208,
+      "sha256": "dad2f3643979a46c95c3537a0bc74af4f6e91cad50dbd79183b54eea58e05525"
+    },
+    "mesh-macos": {
+      "url": "https://github.com/Mesh-LLM/mesh-llm/releases/download/v0.81.0/mesh-llm-v0.81.0-aarch64-apple-darwin.tar.gz",
+      "path": "runtimes/mesh-macos/mesh-llm-v0.81.0-aarch64-apple-darwin.tar.gz",
+      "bytes": 73817739,
+      "sha256": "4abfdc21ae06dbad9814a98fea5dc262b712cf982260b095d49106707f1f29fb"
     }
   }
 }

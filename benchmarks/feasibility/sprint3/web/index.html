@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hydra room lab</title>
+<h1>Hydra room lab</h1>
+<form id="join">
+<label>Room code <input id="code" inputmode="numeric" required></label>
+<label>Device grant <input id="grant" type="password" autocomplete="off" required></label>
+<button>Join</button>
+</form>
+<p id="status" role="status">Enter your lab credentials.</p>
+<h2>Files</h2>
+<input id="file" type="file" aria-label="File to share">
+<button id="share">Share file</button> <button id="refresh">Refresh room</button>
+<ul id="files"></ul>
+<h2>Audio</h2>
+<label>Receiver <select id="target"></select></label>
+<button id="signal">Send test signal</button> <button id="mic">Start microphone</button>
+<button id="stop">Stop audio</button>
+<p id="audio"></p>
+<h2>Room note</h2>
+<input id="note" aria-label="Public test note" maxlength="120">
+<button id="save">Send note</button>
+<script src="/app.js"></script>
+</html>

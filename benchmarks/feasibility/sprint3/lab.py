@@ -1,0 +1,368 @@
+"""Start real Mesh hosts with the same Hydra plugin and run the public room tests."""
+import argparse
+import asyncio
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import secrets
+import signal
+import ssl
+from aiohttp import TCPConnector
+import subprocess
+import sys
+import time
+import uuid
+
+from aiohttp import ClientSession, ClientError, ClientTimeout
+from prepare import ROOT, LAB
+from room import synthetic_frame
+
+sys.path.insert(0, str(ROOT))
+from common import percentiles, sha256, utc, emit, verify_public_fixture
+
+
+async def wait(test, seconds=30):
+    end = time.monotonic() + seconds
+    last = None
+    while time.monotonic() < end:
+        try:
+            if value := await test():
+                return value
+        except (ClientError, OSError, TimeoutError) as exc:
+            last = type(exc).__name__
+        await asyncio.sleep(.2)
+    raise TimeoutError(f"condition deadline ({last or 'pending state'})")
+
+
+async def json_at(client, url, token=None):
+    async with client.get(url, headers={"Authorization": "Bearer " + token} if token else {}) as reply:
+        reply.raise_for_status()
+        return await reply.json()
+
+
+def mesh_env(root):
+    data = root / "data"
+    data.mkdir(exist_ok=True)
+    identity = root / "identity"
+    identity.mkdir(mode=0o700, exist_ok=True)
+    return dict(os.environ, MESH_LLM_HOME=str(data), MESH_LLM_DATA_DIR=str(data),
+                MESH_LLM_NODE_KEY_PATH=str(identity / "key"), MESH_LLM_ANALYTICS="0",
+                SKIPPY_ANALYTICS="0", HF_HUB_OFFLINE="1", DO_NOT_TRACK="1",
+                OMP_NUM_THREADS="1", RUST_LOG="warn")
+
+
+class Node:
+    def __init__(self, lab, index):
+        self.lab, self.index = lab, index
+        self.root = lab.work / str(index)
+        self.root.mkdir(mode=0o700)
+        self.front = 19610 + index
+        self.console = f"http://127.0.0.1:{19620 + index}"
+        self.openai = f"http://127.0.0.1:{19630 + index}"
+        self.base = f"{'https' if lab.options.tls else 'http'}://127.0.0.1:{self.front}"
+        self.ip = f"10.77.0.{1 + index % 2}" if lab.options.veth else "127.0.0.1"
+        self.process = None
+        self.starts = 0
+
+    async def start(self, join=None, outsider=False):
+        config = self.root / "host.toml"
+        settings = self.root / "plugin.json"
+        gateway = {"room": self.lab.room, "invite": self.lab.code,
+                   "devices": self.lab.devices if not outsider else {"outsider": secrets.token_hex(32)},
+                   "bind": "127.0.0.1", "port": self.front, "origins": [self.base]}
+        gateway.update(self.lab.tls_paths)
+        settings.write_text(json.dumps(gateway))
+        settings.chmod(0o600)
+        config.write_text(
+            '[logging]\nenabled = false\n[runtime]\npeer_model_downloads = false\n'
+            '[runtime.kv_cache.disk]\nmode = "off"\n[defaults.skippy]\nsource_policy = "local-required"\n'
+            f'[[plugin]]\nname = "hydra-lab"\ncommand = {json.dumps(sys.executable)}\n'
+            f'args = {json.dumps([str(Path(__file__).with_name("plugin.py").resolve()), str(settings)])}\n')
+        args = [str(self.lab.options.mesh), "--config", str(config), "--bind-ip", self.ip,
+                "--bind-port", str(19640 + self.index), "--port", str(19630 + self.index),
+                "--console", str(19620 + self.index), "--mesh-discovery-mode", "mdns",
+                "--name", f"hydra-{self.index}", "--trust-policy", "allowlist",
+                "--trust-owner", self.lab.owner_id]
+        if not outsider:
+            args += ["--owner-key", str(self.lab.owner), "--node-label", f"lab-{self.index}"]
+        if join:
+            invite = self.root / "invite.join"
+            invite.write_text(join)
+            invite.chmod(0o600)
+            args += ["--join-file", str(invite)]
+        if self.lab.options.weights and not outsider:
+            args += ["--split", "--gguf", str(self.lab.options.weights), "--model", "hydra-lab",
+                     "--ctx-size", "2048", "--llama-flavor", "cpu", "--max-vram", "2"]
+            if self.lab.options.topology:
+                args += ["--split-topology-lock", str(self.lab.options.topology)]
+        self.starts += 1
+        with (self.root / f"host-{self.starts}.log").open("wb") as file:
+            self.process = await asyncio.create_subprocess_exec(*args, "serve", stdout=file, stderr=file,
+                env=mesh_env(self.root), start_new_session=os.name != "nt")
+
+    async def stop(self):
+        if self.process and self.process.returncode is None:
+            if os.name == "nt":
+                await asyncio.to_thread(subprocess.run, ["taskkill", "/pid", str(self.process.pid), "/t", "/f"],
+                                        capture_output=True, timeout=8)
+            else:
+                os.killpg(self.process.pid, signal.SIGTERM)
+            try:
+                await asyncio.wait_for(self.process.wait(), 6)
+            except TimeoutError:
+                if os.name != "nt":
+                    os.killpg(self.process.pid, signal.SIGKILL)
+                else:
+                    self.process.kill()
+                await self.process.wait()
+
+    async def discovery(self):
+        status = await json_at(self.lab.client, self.console + "/api/status")
+        return status.get("token")
+
+    async def status(self):
+        if self.process and self.process.returncode is not None:
+            raise RuntimeError(f"Mesh node {self.index} exited with {self.process.returncode}")
+        return await json_at(self.lab.client, self.base + "/api/status", self.lab.token)
+
+
+class Lab:
+    def __init__(self, options, report):
+        self.options, self.work, self.report = options, options.work, report
+        self.room = "hydra-public-fixture"
+        self.code = f"{secrets.randbelow(100_000_000):08}"
+        self.devices = {label: secrets.token_hex(32) for label in ("native", "browser-a", "browser-b")}
+        self.token = self.devices["native"]
+        self.owner = self.work / "owner.json"
+        self.nodes = [Node(self, i) for i in range(options.nodes)]
+        self.tls_paths = {}
+
+    async def start(self, client):
+        self.client = client
+        subprocess.run([str(self.options.mesh), "auth", "init", "--no-passphrase", "--owner-key",
+                        str(self.owner)], capture_output=True, check=True, timeout=20,
+                       env=mesh_env(self.work))
+        self.owner_id = json.loads(self.owner.read_text())["owner_id"]
+        await self.nodes[0].start()
+        token = await wait(self.nodes[0].discovery, 35)
+        self.bootstrap = token
+        await asyncio.gather(*(node.start(token) for node in self.nodes[1:]))
+        self.report["discovery_seconds"] = await self.wait_peers(self.nodes)
+
+    async def wait_peers(self, nodes):
+        started = time.monotonic()
+        async def converged():
+            states = await asyncio.gather(*(node.status() for node in nodes))
+            return all(len(s["peers"]) == len(nodes) - 1 and s["local"] for s in states)
+        await wait(converged, 40)
+        return time.monotonic() - started
+
+    async def post(self, node, endpoint, payload, method="POST"):
+        async with self.client.request(method, node.base + "/api/" + endpoint, json=payload,
+                                       headers={"Authorization": "Bearer " + self.token}) as reply:
+            reply.raise_for_status()
+            return await reply.json() if reply.status != 204 else None
+
+    async def upload(self, node, content):
+        async with self.client.put(node.base + "/api/file?name=fixture.bin", data=content,
+                                   headers={"Authorization": "Bearer " + self.token}) as reply:
+            reply.raise_for_status()
+            return await reply.json()
+
+    async def downloaded(self, node, digest):
+        digestor, size = hashlib.sha256(), 0
+        async with self.client.get(node.base + "/api/file/" + digest,
+                                   headers={"Authorization": "Bearer " + self.token}) as reply:
+            reply.raise_for_status()
+            async for block in reply.content.iter_chunked(65536):
+                digestor.update(block)
+                size += len(block)
+        if digestor.hexdigest() != digest:
+            raise RuntimeError("Downloaded bytes did not match sender")
+        return size
+
+    async def file_visible(self, node, digest):
+        return any(row["digest"] == digest for row in (await node.status())["files"])
+
+    async def audio(self, node, peer, seconds):
+        target = (await peer.status())["local"]
+        async with self.client.ws_connect(node.base + "/api/audio") as ws:
+            await ws.send_json({"token": self.token, "source": secrets.token_hex(12), "target": target})
+            if (await ws.receive()).data != "ready":
+                raise RuntimeError("Audio stream not admitted")
+            end = time.monotonic() + seconds
+            seq = 0
+            while time.monotonic() < end:
+                await ws.send_bytes(synthetic_frame(seq, time.monotonic_ns() // 1000))
+                seq += 1
+                await asyncio.sleep(.02)
+        return seq
+
+    async def ping(self, source, target=None, count=12):
+        sizes = (128, 4096)
+        results = []
+        destination = "" if target is None else (await target.status())["local"]
+        for i in range(count):
+            row = await json_at(self.client, source.base + f"/api/ping?peer={destination}&size={sizes[i % 2]}",
+                                self.token)
+            if row["replies"] != (1 if target else len(self.nodes) - 1):
+                raise RuntimeError("Missing Mesh ping replies")
+            results.append(row["rtt_ms"])
+        return {**percentiles(results), "p99": sorted(results)[-1],
+                "p99_method": "nearest rank for short sample"}
+
+    async def permissions(self):
+        node = self.nodes[0]
+        async with self.client.get(node.base + "/api/status") as reply:
+            self.report["missing_device_credential_http"] = reply.status
+        async with self.client.post(node.base + "/api/join", json={"code": self.code, "grant": "bogus"}) as reply:
+            self.report["code_without_grant_http"] = reply.status
+        async with self.client.get(node.base + "/api/status", headers={
+            "Origin": "https://unlisted.invalid", "Authorization": "Bearer " + self.token}) as reply:
+            self.report["unlisted_origin_http"] = reply.status
+        stranger = Node(self, 8)
+        try:
+            await stranger.start(self.bootstrap, outsider=True)
+            async def no_admission():
+                status = await json_at(self.client, stranger.console + "/api/status")
+                return bool(status)
+            await wait(no_admission, 20)
+            await asyncio.sleep(2)
+            states = await asyncio.gather(*(node.status() for node in self.nodes))
+            self.report["unowned_peer_excluded"] = all(len(s["peers"]) == len(self.nodes) - 1 for s in states)
+        finally:
+            await stranger.stop()
+
+    async def native(self):
+        a, b, c = self.nodes[:3]
+        self.report["control_idle"] = {"directed": await self.ping(a, b), "broadcast": await self.ping(a)}
+        await self.permissions()
+        marker = "hydra-volatile-" + uuid.uuid4().hex
+        self.marker = marker.encode()
+        await self.post(a, "state", {"generation": 1, "note": marker})
+        async def note_replicated():
+            return (await c.status())["notes"] == 1
+        await wait(note_replicated)
+        self.report["files"] = []
+        for size in self.options.mib:
+            content = (bytes(range(256)) * 4096) * size
+            uploaded = await self.upload(a, content)
+            key = uploaded["digest"]
+            await wait(lambda: self.file_visible(b, key))
+            started = time.monotonic()
+            size_bytes = await self.downloaded(b, key)
+            elapsed = time.monotonic() - started
+            self.report["files"].append({"bytes": size_bytes, "seconds": elapsed,
+                                         "mib_per_second": size_bytes / elapsed / 2**20, "sha256_verified": True})
+        # Fresh digest so mixed run exercises the actual remote side stream, not the cache.
+        data = bytes(reversed(range(256))) * (4096 * self.options.mib[-1])
+        mixed = await self.upload(a, data)
+        await wait(lambda: self.file_visible(b, mixed["digest"]))
+        started = time.monotonic()
+        async def bulk():
+            size = await self.downloaded(b, mixed["digest"])
+            return {"bytes": size, "seconds": time.monotonic() - started}
+        more = [self.audio(a, c, 3), self.audio(b, c, 3), self.audio(c, b, 3), bulk(), self.ping(b, c)]
+        completed = await asyncio.gather(*more)
+        self.report["mixed"] = {"audio_sent_frames": completed[:3], "file": completed[3], "control": completed[4]}
+        self.report["audio_receiver"] = {"b": (await b.status())["audio"], "c": (await c.status())["audio"]}
+        if self.options.browser:
+            from browser import browsers
+            self.report["browsers"] = await browsers(self)
+        await self.recover()
+
+    async def recover(self):
+        a, b, c = self.nodes[:3]
+        start = time.monotonic()
+        prior = await a.status()
+        await a.stop()
+        await self.wait_peers(self.nodes[1:])
+        self.report["seed_loss_seconds"] = time.monotonic() - start
+        after = await b.status()
+        self.report["note_survived_seed_loss"] = after["notes"] >= 1
+        if after["files"]:
+            self.report["files_survived_seed_loss"] = sum(
+                (b.root / "files" / row["digest"]).is_file() for row in after["files"])
+        join = await wait(b.discovery)
+        start = time.monotonic()
+        await a.start(join)
+        await self.wait_peers(self.nodes)
+        self.report["seed_rejoin_seconds"] = time.monotonic() - start
+        self.report["same_room_after_seed_restart"] = (await a.status())["room"] == prior["room"]
+        self.report["same_mesh_identity_after_restart"] = (await a.status())["local"] == prior["local"]
+        await self.post(b, "state", {"generation": 1, "reset": True})
+        async def reset():
+            return (await c.status())["generation"] == 2 and (await a.status())["generation"] == 2
+        await wait(reset)
+        async with self.client.post(a.base + "/api/state", json={"generation": 1, "note": "stale"},
+                                    headers={"Authorization": "Bearer " + self.token}) as reply:
+            self.report["stale_generation_http"] = reply.status
+        self.report["reset_cleared_files_and_notes"] = all(
+            not state["files"] and not state["notes"]
+            for state in await asyncio.gather(*(node.status() for node in self.nodes)))
+
+    async def run(self):
+        tls = None
+        if self.options.tls:
+            from wss import tls_config
+            trust = self.work / "tls"
+            tls_config(trust)
+            self.tls_paths = {"cert": str(trust / "server.pem"), "key": str(trust / "server.key")}
+            tls = ssl.create_default_context(cafile=str(trust / "ca.pem"))
+        async with ClientSession(timeout=ClientTimeout(total=18), connector=TCPConnector(ssl=tls)) as client:
+            try:
+                await self.start(client)
+                identities = {(await node.status())["local"] for node in self.nodes}
+                self.report["distinct_native_peers"] = len(identities)
+                await self.native()
+            finally:
+                await asyncio.gather(*(node.stop() for node in self.nodes))
+        if hasattr(self, "marker"):
+            self.report["volatile_marker_on_disk"] = any(
+                self.marker in path.read_bytes()
+                for path in self.work.rglob("*")
+                if path.is_file() and path.stat().st_size < 2 * 1024**2)
+        return all((self.report["distinct_native_peers"] == len(self.nodes),
+                    self.report["missing_device_credential_http"] == 401,
+                    self.report["code_without_grant_http"] == 401,
+                    self.report["unlisted_origin_http"] == 403,
+                    self.report["unowned_peer_excluded"],
+                    self.report["stale_generation_http"] == 409,
+                    self.report["note_survived_seed_loss"], self.report["reset_cleared_files_and_notes"],
+                    not self.report["volatile_marker_on_disk"]))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mesh", type=lambda p: Path(p).resolve(), required=True)
+    parser.add_argument("--weights", type=lambda p: Path(p).resolve())
+    parser.add_argument("--topology", type=lambda p: Path(p).resolve())
+    parser.add_argument("--work", type=lambda p: Path(p).resolve(), required=True)
+    parser.add_argument("--nodes", type=int, choices=(3, 4, 5), default=3)
+    parser.add_argument("--mib", type=int, nargs="+", choices=(1, 10, 100), default=[10])
+    parser.add_argument("--veth", action="store_true")
+    parser.add_argument("--tls", action="store_true")
+    parser.add_argument("--browser", nargs="+", choices=("chromium", "firefox", "webkit", "edge"))
+    parser.add_argument("--chromium", type=lambda p: Path(p).resolve())
+    parser.add_argument("--audio-fixture", type=Path)
+    args = parser.parse_args()
+    args.work.mkdir(mode=0o700)
+    if args.weights:
+        verify_public_fixture("qwen05", args.weights)
+    info = {"started_at": utc(), "os": platform.platform(), "arch": platform.machine(),
+            "mesh_sha256": sha256(args.mesh), "network": "veth" if args.veth else "loopback",
+            "model": bool(args.weights), "tls": args.tls}
+    try:
+        info["status"] = "PASS" if asyncio.run(asyncio.wait_for(Lab(args, info).run(), 210)) else "FAIL"
+    except (OSError, RuntimeError, TimeoutError, ValueError, ClientError, subprocess.SubprocessError) as exc:
+        info.update(status="FAIL", error_category=type(exc).__name__)
+        if isinstance(exc, (TimeoutError, RuntimeError)):
+            info["detail"] = str(exc)[:180]
+    emit(dict(info, finished_at=utc()))
+    return info["status"] != "PASS"
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
