@@ -1,5 +1,7 @@
 # Track 4 — distributed virtual microphone and audio enhancement
 
+> **Historical assignment — superseded for Hydra on 2026-12-25.** This track is now owned by [hydra-mesh/audio-fusion](https://github.com/hydra-mesh/audio-fusion). The current [coordinated research brief](README.md) controls scope. Retain the text below as previous research requirements; do not delegate or repeat the candidate scan, generic benchmarks or implementation in Hydra. Validate actual library integration only, and send missing reusable capabilities to the owning repository.
+
 Read [common brief](README.md), candidate/dataset list in [audio and failover](../audio-and-failover.md), and prior [audio experiment](../FEASIBILITY-RESULTS.md). Own `benchmarks/research/audio/`. Goal: combine independent microphones across laptops/phones into one cleaner real-time stream that makes **all participants** intelligible to Whisper. Not just selecting one mic forever, not directionally suppressing other players, no diarization or simultaneous-speech separation in first scope. Browser-first without installing anything.
 
 ## Research and reuse
