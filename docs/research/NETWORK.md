@@ -1,5 +1,7 @@
 # Track 2 — Network, discovery, security, files and shared state
 
+> **Historical assignment — superseded for Hydra on 2026-12-25.** This track is now owned by [hydra-mesh/peer-network](https://github.com/hydra-mesh/peer-network). The current [coordinated research brief](README.md) controls scope. Retain the text below as previous research requirements; do not delegate or repeat the candidate scan, generic benchmarks or implementation in Hydra. Validate actual library integration only, and send missing reusable capabilities to the owning repository.
+
 Read [common brief](README.md), [network research](../network-and-orchestration.md), [Sprint 4B](../FEASIBILITY-SPRINT-4B.md) (portable room requirements) and [room lifecycle](../session-data-lifecycle.md). Historical Mesh/Iroh WSS gateway tests are comparisons only. Own `benchmarks/research/network/`. Select one reusable WebRTC communication foundation for browser-only, native-only and mixed endpoints. No mandatory native gateway or second data plane.
 
 ## Candidate scan and implementation
