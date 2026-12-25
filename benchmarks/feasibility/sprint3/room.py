@@ -9,7 +9,7 @@ import time
 
 AUDIO = struct.Struct("<IQQIH")
 CHUNK = 64 * 1024
-FILE_LIMIT = 128 * 1024 * 1024
+FILE_LIMIT = 1024 * 1024 * 1024
 HASH = re.compile(r"[0-9a-f]{64}")
 
 

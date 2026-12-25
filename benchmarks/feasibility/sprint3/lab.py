@@ -17,7 +17,7 @@ import uuid
 
 from aiohttp import ClientSession, ClientError, ClientTimeout
 from prepare import ROOT, LAB
-from room import synthetic_frame
+from room import CHUNK, synthetic_frame
 
 sys.path.insert(0, str(ROOT))
 from common import percentiles, sha256, utc, emit, verify_public_fixture
@@ -190,11 +190,26 @@ class Lab:
             reply.raise_for_status()
             return await reply.json() if reply.status != 204 else None
 
-    async def upload(self, node, content):
-        async with self.client.put(node.base + "/api/file?name=fixture.bin", data=content,
-                                   headers={"Authorization": "Bearer " + self.token}) as reply:
-            reply.raise_for_status()
-            return await reply.json()
+    async def upload(self, node, path):
+        with path.open("rb") as content:
+            async with self.client.put(node.base + "/api/file?name=fixture.bin", data=content,
+                                       headers={"Authorization": "Bearer " + self.token}) as reply:
+                reply.raise_for_status()
+                return await reply.json()
+
+    async def upload_generated(self, node, size_mib, mixed=False):
+        path = self.work / "bulk-fixture"
+        pattern = bytes(reversed(range(256))) if mixed else bytes(range(256))
+        chunk = pattern * (CHUNK // len(pattern))
+        def create():
+            with path.open("wb") as target:
+                for _ in range(size_mib * 2**20 // CHUNK):
+                    target.write(chunk)
+        try:
+            await asyncio.to_thread(create)
+            return await self.upload(node, path)
+        finally:
+            path.unlink(missing_ok=True)
 
     async def downloaded(self, node, digest):
         digestor, size = hashlib.sha256(), 0
@@ -331,8 +346,7 @@ class Lab:
         await wait(note_replicated)
         self.report["files"] = []
         for size in self.options.mib:
-            content = (bytes(range(256)) * 4096) * size
-            uploaded = await self.upload(a, content)
+            uploaded = await self.upload_generated(a, size)
             key = uploaded["digest"]
             await wait(lambda: self.file_visible(b, key))
             started = time.monotonic()
@@ -340,9 +354,19 @@ class Lab:
             elapsed = time.monotonic() - started
             self.report["files"].append({"bytes": size_bytes, "seconds": elapsed,
                                          "mib_per_second": size_bytes / elapsed / 2**20, "sha256_verified": True})
+        if self.options.share_public_weights:
+            artifact = self.options.share_public_weights
+            expected = await asyncio.to_thread(sha256, artifact)
+            uploaded = await self.upload(a, artifact)
+            if uploaded["digest"] != expected:
+                raise RuntimeError("Uploaded model artifact did not match pinned bytes")
+            await wait(lambda: self.file_visible(b, expected))
+            started = time.monotonic()
+            size = await self.downloaded(b, expected)
+            self.report["public_weight_artifact"] = {"bytes": size, "seconds": time.monotonic() - started,
+                                                     "sha256_verified": True}
         # Fresh digest so mixed run exercises the actual remote side stream, not the cache.
-        data = bytes(reversed(range(256))) * (4096 * self.options.mib[-1])
-        mixed = await self.upload(a, data)
+        mixed = await self.upload_generated(a, self.options.mib[-1], mixed=True)
         await wait(lambda: self.file_visible(b, mixed["digest"]))
         picked = None
         if self.options.weights:
@@ -408,8 +432,18 @@ class Lab:
         start = time.monotonic()
         prior = await a.status()
         await a.stop()
-        await self.wait_peers(self.nodes[1:])
-        self.report["seed_loss_seconds"] = time.monotonic() - start
+        self.report["seed_exit_confirmed"] = a.process.returncode is not None
+        try:
+            await self.wait_peers(self.nodes[1:])
+        except TimeoutError:
+            survivors = await asyncio.gather(*(node.status() for node in self.nodes[1:]))
+            self.report["seed_loss_gate"] = "FAIL"
+            self.report["seed_visible_after_deadline"] = [
+                prior["local"] in state["peers"] for state in survivors
+            ]
+        else:
+            self.report["seed_loss_gate"] = "PASS"
+            self.report["seed_loss_seconds"] = time.monotonic() - start
         after = await b.status()
         self.report["note_survived_seed_loss"] = after["notes"] >= 1
         self.report["input_survived_seed_loss"] = after["input_segments"] == 1
@@ -493,6 +527,7 @@ class Lab:
                     self.report["unlisted_origin_http"] == 403,
                     self.report["unowned_peer_excluded"],
                     self.report["stale_generation_http"] == 409,
+                    self.report["seed_loss_gate"] == "PASS",
                     self.report["note_survived_seed_loss"], self.report["reset_cleared_files_and_notes"],
                     not self.report["volatile_marker_on_disk"]))
 
@@ -512,7 +547,8 @@ def main():
     parser.add_argument("--observer", action="store_true", help="Keep the last peer model-free for rebuild")
     parser.add_argument("--work", type=lambda p: Path(p).resolve(), required=True)
     parser.add_argument("--nodes", type=int, choices=(3, 4, 5), default=3)
-    parser.add_argument("--mib", type=int, nargs="+", choices=(1, 10, 100), default=[10])
+    parser.add_argument("--mib", type=int, nargs="+", choices=(1, 10, 100, 1024), default=[10])
+    parser.add_argument("--share-public-weights", type=Path, help="Transfer the pinned Qwen2.5 0.5B GGUF as a file")
     parser.add_argument("--veth", action="store_true")
     parser.add_argument("--tls", action="store_true")
     parser.add_argument("--browser", nargs="+", choices=("chromium", "firefox", "webkit", "edge"))
@@ -525,6 +561,8 @@ def main():
     args.work.mkdir(mode=0o700)
     if args.weights:
         verify_public_fixture("qwen05" if args.layers == 24 else "qwen4", args.weights)
+    if args.share_public_weights:
+        verify_public_fixture("qwen05", args.share_public_weights)
     if args.speech:
         verify_public_fixture("whisper-tiny", args.speech)
         verify_public_fixture("jfk", args.audio_fixture)
