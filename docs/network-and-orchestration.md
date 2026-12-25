@@ -1,6 +1,6 @@
 # Communication and orchestration — research and prototype proposal
 
-Status: 2026-12-25 update. Mesh LLM is the preferred reuse candidate, not a final library choice; [feasibility sprint 3](FEASIBILITY-SPRINT-3.md) tests native plugin channels, streams, peer lifecycle, Mesh-managed 3+ stage inference, live transcription and a browser gateway. Skippy is the preferred inference engine following the measured sprint 2 comparison. Native-first compute with one shared platform-neutral core/web UI and a required mobile browser microphone/session client is confirmed. Native/browser transport interoperability on one authenticated room is required; browser LLM compute is conditional on the selected engine, not a rival engine. Compare existing native networking and browser bridges without duplicating the product.
+Status (2026-12-25): [Sprint 4](FEASIBILITY-SPRINT-4.md) is authoritative. Hydra requires one WebRTC data plane across browser-only, native-only and mixed rooms, with mandatory real browser inference on the selected single engine. Investigate adapting Mesh LLM versus standalone Skippy; reject Skippy if practical browser inference fails, then evaluate Pooled or other candidates that satisfy CPU-only support. The earlier Mesh/Iroh and browser-gateway research below is historical comparison, not a production transport prescription.
 
 ## Architecture and requirements
 
@@ -16,7 +16,7 @@ Hydra has one authenticated room membership and device registry, independent of 
 
 ## Research comparison
 
-Native-first candidate: [Mesh LLM's mesh design](https://github.com/Mesh-LLM/mesh-llm/blob/main/mesh/docs/design/DESIGN.md) and [mDNS discovery](https://github.com/Mesh-LLM/mesh-llm/blob/main/mesh/docs/MESHES.md) document Iroh/QUIC transport and LAN-scoped discovery. Inspect what is reusable and verify actual direct paths, offline bootstrap, credential binding, browser-to-native bridging and non-inference payloads. A browser cannot directly join arbitrary native QUIC peers. Prefer a small browser-compatible WebRTC or other authenticated bridge that shares Hydra membership and data contracts, not a separate user-visible room.
+Native-first candidate: [Mesh LLM's mesh design](https://github.com/Mesh-LLM/mesh-llm/blob/main/mesh/docs/design/DESIGN.md) and [mDNS discovery](https://github.com/Mesh-LLM/mesh-llm/blob/main/mesh/docs/MESHES.md) document Iroh/QUIC transport and LAN-scoped discovery. Inspect what is reusable and verify actual direct paths, offline bootstrap, credential binding, browser-to-native bridging and non-inference payloads. A browser cannot directly join arbitrary native QUIC peers. Sprint 4 instead requires an authenticated WebRTC peer mesh for all inter-device payloads; test replacing Iroh or extracting reusable modules.
 
 | Candidate | What exists | Limitation for Hydra |
 |---|---|---|
@@ -39,8 +39,8 @@ Its developer [2026-09-28 wire-lab benchmark](https://github.com/Nehanth/pooled/
 ## Candidate priority and integration paths
 
 1. First test Mesh LLM's existing host and external plugin API for generic channels, bulk transfers, negotiated streams and peer events; its SDK and extracted transport/membership crates are alternatives if necessary. Preserve Skippy's specialized activation path. See the [sprint 3 assignment](FEASIBILITY-SPRINT-3.md).
-2. Prototype the simplest compatible browser-to-native audio/session channel. Consider WebRTC media and DataChannels (or another suitable secure local transport) with native endpoints, using common Hydra IDs, authentication and message contracts. Trystero/PeerJS/Pooled are browser networking references; do not mandate a second mesh or reproduce a separate browser product.
-3. Compare native Iroh/QUIC, Rust libp2p or another demonstrated alternative if the selected engine's transport is not reusable. Consider a lightweight local WebRTC/signaling endpoint for phones. Choose by actual interoperability, offline reliability, latency and implementation cost.
+2. Prototype the simplest compatible browser-to-native audio/session channel. Use WebRTC media and DataChannels with native endpoints, using common Hydra IDs, authentication and message contracts. Trystero/PeerJS/Pooled are browser networking references; do not mandate a second mesh or reproduce a separate browser product.
+3. Compare Iroh/QUIC as a historical baseline against WebRTC implementations, including Rust libp2p where compatible. Consider a lightweight local WebRTC/signaling endpoint for phones. Choose by actual interoperability, offline reliability, latency and implementation cost.
 4. Choose one validated control-plane solution; keep adapters small and typed. If the inference engine requires its own specialized wire, share room identity/authentication and peer lifecycle wherever feasible instead of duplicating signaling and room entry. Do not force tensor traffic through generic pub/sub, RPC or CRDT APIs merely for architectural purity. A reusable network boundary should make it possible to swap inference engines without rewriting document/audio modules.
 
 ## Offline discovery constraint
@@ -53,7 +53,7 @@ Browser microphone capture requires a secure context ([MDN getUserMedia](https:/
 
 ## Benchmark proposal (no model download required for initial transport comparison)
 
-Run across native Windows, Linux and macOS devices plus mobile iOS Safari and Android Chrome (foreground browser mic and shared session). On the same local Wi-Fi and wired baseline, use at least 3–5 devices, identical topology, message/chunk sizes and traffic. Compare the selected engine's existing transport, native Iroh/QUIC candidates, and the simplest working browser-to-native bridge; browser-only transport research is secondary. Verify direct paths rather than relay fallback.
+Run across native Windows, Linux and macOS devices plus mobile iOS Safari and Android Chrome (foreground browser mic and shared session). On the same local Wi-Fi and wired baseline, use at least 3–5 devices, identical topology, message/chunk sizes and traffic. Compare existing TCP/Iroh/QUIC baselines against the candidate direct WebRTC mesh; browser-only and mixed WebRTC transport and inference qualification are mandatory. Verify direct paths rather than relay fallback.
 
 - Bootstrap: cold join, join with internet blocked, reconnect after sleep/Wi-Fi loss, host/coordinator departure, time until room is healthy and authenticated. Record actual chosen ICE candidate pair, direct/relay, external requests and CPU/memory/bundle overhead.
 - Latency: round-trip p50/p95/p99 and jitter for 128 B control messages and 4/10/16/32/80 KiB binary activation frames, idle and concurrent with audio/file transfer. Use RTT or carefully calibrated clocks, not unsynchronized one-way timestamps. Verify total bytes, ordering, timeout/loss/retransmission and output integrity.
